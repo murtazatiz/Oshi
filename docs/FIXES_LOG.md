@@ -20,6 +20,16 @@ Entry template:
 
 ---
 
+## 2026-11-29 — Hosting moved to Render (14:50 UTC, branch `claude/claude-md-mm3k18orohhzfkc4-Y2yiI`)
+
+### FIX-20261129-01 — The backend had nowhere to run
+- **Area:** repo · **Severity:** bug (deploy blocker)
+- **Symptom:** The Railway trial expired with no verified deploy, so a device build had no API to talk to. The backend's `REDIS_URL` pointed at localhost: no hosted Redis had ever existed.
+- **Root cause:** Hosting was set up by hand in Railway's dashboard and never recorded in the repo, so nothing described the deployment.
+- **Fix:** `render.yaml` Blueprint at the repo root: `oshi-backend` Node web service (rootDir `backend`, health check `/health`) plus `oshi-redis` Key Value (`noeviction`, private), with `REDIS_URL` wired between them and secrets as `sync: false`. Free plan for testing (ADR-0025). Guide: `docs/DEPLOY_RENDER.md`. Railway mentions in CLAUDE.md and three backend comments updated. `backend/dist/` added to `.gitignore`: a local build left it untracked.
+- **Verified by:** `render.yaml` validated against Render's published schema (https://render.com/schema/render.yaml.json); a deliberately broken copy is rejected. The Blueprint's build command (`npm ci --include=dev && npx prisma generate && npm run build`) run locally in `backend/` produced `dist/index.js`. `npm run lint` passes. Live deploy is pending the owner's Render setup.
+- **Commit:** see git log · **Related:** ADR-0025
+
 ## 2026-11-23 (session 03:55–04:15 UTC, branch `claude/claude-md-mm3k18orohhzfkc4-Y2yiI`)
 
 ### FIX-20261123-01 — The paywall was unreachable (PRD §8.3 triggers unwired)
@@ -410,5 +420,6 @@ The remaining items from the 2026-09-18 architecture review's backlog that didn'
 | 1.4 | 2026-11-23 07:05 | Backlog wave: fonts, dark-mode navigation, category pickers, Settings categories, purge (FIX-20261123-06…10); expo-share-intent open item. |
 | 1.7 | 2026-11-24 16:47 | Cutover wizard + P0 count correction (FIX-20261124-11). |
 | 1.8 | 2026-11-25 01:55 | Product confirmations for ADR-0019, ADR-0023 and FIX-20261124-09; PRD updated. |
+| 1.9 | 2026-11-29 14:50 | Render Blueprint replaces the expired Railway setup (FIX-20261129-01, ADR-0025). |
 | 1.6 | 2026-11-24 16:23 | Wave 6: banner split + downgrade banner, downgraded save block, server-side analytics with stored opt-out (FIX-20261124-08…10). |
 | 1.5 | 2026-11-24 04:48 | FIX-20261124-01…07: share-intent/SDK fix (+ expo-linking correction), account restore, plan-on-refresh, per-category reminders, notification taps, onboarding UTC, analytics. |

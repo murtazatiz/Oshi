@@ -88,7 +88,8 @@ Bootstrapping order matters and is enforced in `index.ts`:
 3. Background workers + cron jobs start in the same process (`startAiWorkers`,
    `startNotificationWorker`, `startDeadLinkChecker`, `startDailyReminderScheduler`,
    `startMonthlySaveCountReset`). Graceful shutdown (`SIGTERM`/`SIGINT`) drains
-   them. **The API server and the workers are one deployable** on Railway.
+   them. **The API server and the workers are one deployable** on Render
+   (`render.yaml` Blueprint, ADR-0025 — free plan while testing).
 
 ### Layout
 ```
@@ -283,7 +284,8 @@ server-side analytics are a no-op without it) and `POSTHOG_HOST` (optional).
 ## External services
 Supabase (Postgres + Auth + Storage + Realtime), Redis (BullMQ), OpenAI
 GPT-4o-mini, YouTube Data API v3, Expo Push, RevenueCat (payments), PostHog
-(analytics), Sentry (errors). Backend deploys to **Railway**; app ships via
+(analytics), Sentry (errors). Backend deploys to **Render** via `render.yaml` (see `docs/DEPLOY_RENDER.md`;
+the older root docs still say Railway); app ships via
 **EAS**.
 
 ## Coding conventions (from `.cursor/rules/*.mdc` + observed practice)

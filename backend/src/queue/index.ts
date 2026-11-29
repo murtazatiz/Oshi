@@ -2,7 +2,7 @@ import { Queue, type ConnectionOptions } from 'bullmq';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Redis connection — used by both queues and workers.
-// REDIS_URL is auto-injected by Railway in staging/production (PRD §5.1).
+// REDIS_URL is injected by the render.yaml Blueprint in staging/production (ADR-0025).
 // Defaults to localhost for development.
 // ─────────────────────────────────────────────────────────────────────────────
 const redisUrl = process.env.REDIS_URL ?? 'redis://localhost:6379';

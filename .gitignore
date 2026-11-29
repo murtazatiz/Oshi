@@ -1,6 +1,7 @@
 .env
 .env.*
 node_modules/
+backend/dist/
 
 # Local AI-assistant tooling installed via `npx skills add` — not product code
 .agents/

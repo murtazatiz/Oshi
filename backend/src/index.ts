@@ -134,7 +134,7 @@ const server = app.listen(PORT, () => {
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Graceful shutdown
-// Closes the HTTP server before process exits so Railway can safely replace
+// Closes the HTTP server before process exits so the host can safely replace
 // the container without dropping in-flight requests.
 // ─────────────────────────────────────────────────────────────────────────────
 async function shutdown(signal: string): Promise<void> {

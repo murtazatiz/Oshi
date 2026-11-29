@@ -2,7 +2,7 @@ import { Router, type Request, type Response } from 'express';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Health check endpoint
-// PRD §1.4: Railway auto-scaling uses this endpoint to verify the service is up.
+// PRD §1.4: the host's health check (render.yaml healthCheckPath) verifies the service is up.
 // GET /health → 200 { status: 'ok', timestamp: ISO8601, environment: string }
 // ─────────────────────────────────────────────────────────────────────────────
 

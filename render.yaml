@@ -1,0 +1,54 @@
+# Render Blueprint — creates the Oshi backend and its Redis in one go (ADR-0025).
+# Render → New → Blueprint → pick this repo. Values marked `sync: false` are
+# secrets: Render asks for them once at creation and never reads them from git.
+# Step-by-step guide: docs/DEPLOY_RENDER.md
+
+services:
+  # API server + BullMQ workers + cron — one deployable (see backend/src/index.ts).
+  - type: web
+    name: oshi-backend
+    runtime: node
+    plan: free # sleeps after 15 min idle; upgrade to "starter" before launch
+    rootDir: backend
+    buildCommand: npm ci --include=dev && npx prisma generate && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22" # engines requires ^20.20.0 || >=22.22.0; latest 22.x satisfies it
+      - key: NODE_ENV
+        value: production
+      - key: APP_ENV
+        value: staging
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: oshi-redis
+          property: connectionString
+      # Secrets — copy each from backend/.env when Render asks.
+      - key: DATABASE_URL # Supabase pooler, port 6543, must end with ?pgbouncer=true
+        sync: false
+      - key: DIRECT_URL # Supabase non-pooled, port 5432
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: YOUTUBE_DATA_API_KEY
+        sync: false
+      - key: REVENUECAT_WEBHOOK_AUTH_HEADER
+        sync: false
+      - key: SENTRY_DSN # optional
+        sync: false
+      - key: POSTHOG_API_KEY # optional — server analytics are a no-op without it
+        sync: false
+
+  # Redis for BullMQ queues and the smart-sort cache. Internal-only.
+  - type: keyvalue
+    name: oshi-redis
+    plan: free # in-memory only; a restart drops queued jobs, not user data
+    maxmemoryPolicy: noeviction # BullMQ requires keys never be evicted
+    ipAllowList: [] # no public access; the backend connects over Render's private network

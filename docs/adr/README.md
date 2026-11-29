@@ -32,5 +32,6 @@
 | [0022](0022-push-carries-log-id-taps-route-via-linking.md) | Pushes carry their log id; taps route through the linking config | Accepted | 2026-11-24 |
 | [0023](0023-upsell-is-trial-day-5-downgrade-banner-is-free.md) | Day-5 upsell targets trial users; the downgrade banner targets the free plan | Accepted (confirmed 2026-11-25) | 2026-11-24 |
 | [0024](0024-server-analytics-with-stored-opt-out.md) | Server-side analytics, with the opt-out stored on the user | Accepted | 2026-11-24 |
+| [0025](0025-backend-on-render-free-tier-for-testing.md) | The backend runs on Render, on the free plan while testing | Accepted | 2026-11-29 |
 
-**Doc version:** 1.1 · **Created:** 2026-09-18 17:34 UTC · **Last updated:** 2026-11-23 04:11 UTC (ADR-0018–0024)
+**Doc version:** 1.1 · **Created:** 2026-09-18 17:34 UTC · **Last updated:** 2026-11-29 14:50 UTC (ADR-0025)

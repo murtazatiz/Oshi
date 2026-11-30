@@ -4,7 +4,7 @@
 > Oshi login, and access to the Supabase project. About 15 minutes.
 > Why it works this way: [ADR-0026](adr/0026-social-accounts-provisioned-on-first-profile-load.md).
 >
-> **Doc version:** 1.0 · **Created:** 2026-11-30 10:30 UTC · **Last updated:** 2026-11-30 10:30 UTC
+> **Doc version:** 1.1 · **Created:** 2026-11-30 10:30 UTC · **Last updated:** 2026-11-30 12:00 UTC
 
 How it fits together: the app opens Google's sign-in page, Google sends you to Supabase, and Supabase
 sends you back into the app. So Google needs to know Supabase's address, and Supabase needs Google's
@@ -22,8 +22,9 @@ differently, look for the closest match.
    - **Contact information:** your email → **Next** → tick the agreement → **Create**
 4. In the left menu click **Audience**. Under **Test users** click **Add users** and add every Google
    address that will test the app (yours included) → **Save**.
-   *While the app is in "Testing", only these addresses can sign in. Before launch, click
-   **Publish app** on this page.*
+   *Don't click **Publish app** now: leave the app in "Testing". That's all testing needs; only these
+   addresses (up to 100) can sign in. Publishing is a pre-launch step, and Google first asks for
+   branding (app home page, privacy policy and terms links on a domain you own).*
 5. Open Supabase in another tab: **Authentication → Sign In / Providers → Google**. Copy the
    **Callback URL (for OAuth)** shown there (it ends in `/auth/v1/callback`). Leave this tab open.
 6. Back in Google, left menu **Clients** → **Create client**:
@@ -69,3 +70,4 @@ differently, look for the closest match.
 | Doc version | Date (UTC) | Change |
 |-------------|------------|--------|
 | 1.0 | 2026-11-30 10:30 | Initial setup guide. |
+| 1.1 | 2026-11-30 12:00 | Step 4: say plainly not to publish while testing (publishing needs branding first). |

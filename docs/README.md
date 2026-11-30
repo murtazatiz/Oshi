@@ -17,6 +17,7 @@
 | [FIXES_LOG.md](FIXES_LOG.md) | Dated, versioned log of every bug fix and structural fix, with root cause and verification. | Any fix lands. Append; never rewrite past entries. |
 | [ARCHITECTURE_REVIEW_2026-09-18.md](ARCHITECTURE_REVIEW_2026-09-18.md) | Point-in-time architecture review (deepening candidates found, applied, deferred). Reviews are snapshots — new reviews get new dated files. | Run a new review → new dated file. |
 | [DEPLOY_RENDER.md](DEPLOY_RENDER.md) | Step-by-step backend deploy on Render (Blueprint in `render.yaml`) and the free-tier limits. | Hosting, env vars or the Blueprint change. |
+| [GOOGLE_SIGN_IN_SETUP.md](GOOGLE_SIGN_IN_SETUP.md) | One-time Google Cloud + Supabase setup for "Continue with Google", with fixes for common errors. | The OAuth flow, redirect URL or provider settings change. |
 | [adr/](adr/README.md) | Architecture Decision Records — one numbered file per decision. | A decision is made or reversed (reversal = new ADR superseding the old). |
 
 Related documents at the repo root (these predate `docs/` and remain authoritative for their scopes):

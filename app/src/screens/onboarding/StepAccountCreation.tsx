@@ -124,10 +124,17 @@ export default function StepAccountCreation({ onSignUp, onSignIn }: Props): Reac
 
   async function handleGoogle(): Promise<void> {
     try {
-      await signInWithGoogle();
-      onSignIn();
-    } catch {
-      // OAuth redirect — session arrives via onAuthStateChange
+      const result = await signInWithGoogle();
+      if (!result) return; // Closed the Google page — stay on this step
+      // A first Google sign-in is a sign-up: carry on through the onboarding
+      // steps. A returning account skips straight to the app.
+      if (result.isNewAccount) {
+        onSignUp();
+      } else {
+        onSignIn();
+      }
+    } catch (err) {
+      Alert.alert('Google sign-in failed', err instanceof Error ? err.message : 'Please try again.');
     }
   }
 

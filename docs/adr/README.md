@@ -33,5 +33,6 @@
 | [0023](0023-upsell-is-trial-day-5-downgrade-banner-is-free.md) | Day-5 upsell targets trial users; the downgrade banner targets the free plan | Accepted (confirmed 2026-11-25) | 2026-11-24 |
 | [0024](0024-server-analytics-with-stored-opt-out.md) | Server-side analytics, with the opt-out stored on the user | Accepted | 2026-11-24 |
 | [0025](0025-backend-on-render-free-tier-for-testing.md) | The backend runs on Render, on the free plan while testing | Accepted | 2026-11-29 |
+| [0026](0026-social-accounts-provisioned-on-first-profile-load.md) | Social sign-in accounts are set up on the first profile load | Accepted | 2026-11-30 |
 
-**Doc version:** 1.1 · **Created:** 2026-09-18 17:34 UTC · **Last updated:** 2026-11-29 14:50 UTC (ADR-0025)
+**Doc version:** 1.1 · **Created:** 2026-09-18 17:34 UTC · **Last updated:** 2026-11-30 10:30 UTC (ADR-0026)

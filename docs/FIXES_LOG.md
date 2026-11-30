@@ -20,6 +20,19 @@ Entry template:
 
 ---
 
+## 2026-11-30 — Google sign-in (10:30 UTC, branch `claude/claude-md-mm3k18orohhzfkc4-Y2yiI`)
+
+### FIX-20261130-01 — "Continue with Google" did nothing, and Google accounts had no Oshi account
+- **Area:** app + backend · **Severity:** bug
+- **Symptom:** Tapping **Continue with Google** (onboarding, Login, Sign up) did nothing at all, on the first Android test build.
+- **Root cause:** Three gaps. (1) `authStore.signInWithGoogle` called `supabase.auth.signInWithOAuth`, which on React Native only *returns* Google's URL; nothing opened it. (2) Nothing created the Oshi account (user row, 11 categories, trial) for Google or Apple users: only `POST /auth/signup` did, so a social user would have had a session but a 404 profile and failing saves. (3) Google was not enabled in the Supabase project (owner setup, not code).
+- **Fix:**
+  1. App: `signInWithGoogle` opens the URL with `expo-web-browser`'s auth session (new dependency `expo-web-browser ~15.0.11`, SDK-54 match), parses tokens or a PKCE code from the `oshi://auth/callback` redirect, sets the session, loads the profile, and returns `{ isNewAccount }` or `null` when the user backs out. A first-time Google user continues onboarding; a returning one finishes it. Login/Sign up show failures in their existing error banner; onboarding shows an alert. `AppNavigator`'s link handling ignores `auth/callback`. The auth listener skips its own profile load while this runs.
+  2. Backend: new `services/userProvisioning.ts` is the one place accounts are created; `POST /auth/signup` uses it, and `GET /users/me` uses it for a signed-in user with no row, returning `just_created: true` (ADR-0026, API contract updated).
+  3. Owner steps: `docs/GOOGLE_SIGN_IN_SETUP.md`.
+- **Verified by:** `tsc --noEmit` in both packages. The redirect parser was run against an implicit-flow token redirect, a PKCE code redirect, a Supabase error redirect and a bare callback, and returned the right fields for each. The live check, TC-AUTH-10, needs the owner's Google setup.
+- **Commit:** see git log · **Related:** ADR-0026, TC-AUTH-10
+
 ## 2026-11-29 — Hosting moved to Render (14:50 UTC, branch `claude/claude-md-mm3k18orohhzfkc4-Y2yiI`)
 
 ### FIX-20261129-01 — The backend had nowhere to run
@@ -420,6 +433,7 @@ The remaining items from the 2026-09-18 architecture review's backlog that didn'
 | 1.4 | 2026-11-23 07:05 | Backlog wave: fonts, dark-mode navigation, category pickers, Settings categories, purge (FIX-20261123-06…10); expo-share-intent open item. |
 | 1.7 | 2026-11-24 16:47 | Cutover wizard + P0 count correction (FIX-20261124-11). |
 | 1.8 | 2026-11-25 01:55 | Product confirmations for ADR-0019, ADR-0023 and FIX-20261124-09; PRD updated. |
+| 1.10 | 2026-11-30 10:30 | Google sign-in fix (FIX-20261130-01, ADR-0026). |
 | 1.9 | 2026-11-29 14:50 | Render Blueprint replaces the expired Railway setup (FIX-20261129-01, ADR-0025). |
 | 1.6 | 2026-11-24 16:23 | Wave 6: banner split + downgrade banner, downgraded save block, server-side analytics with stored opt-out (FIX-20261124-08…10). |
 | 1.5 | 2026-11-24 04:48 | FIX-20261124-01…07: share-intent/SDK fix (+ expo-linking correction), account restore, plan-on-refresh, per-category reminders, notification taps, onboarding UTC, analytics. |

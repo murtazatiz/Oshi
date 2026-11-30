@@ -233,7 +233,7 @@ export default function LoginScreen({ navigation }: Props): React.JSX.Element {
             {/* Google Sign In */}
             <Pressable
               style={[styles.socialButton, styles.googleButton]}
-              onPress={signInWithGoogle}
+              onPress={() => void signInWithGoogle().catch(() => undefined)}
               disabled={isLoading}
               accessibilityRole="button"
               accessibilityLabel="Continue with Google"

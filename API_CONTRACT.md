@@ -83,6 +83,7 @@ GET /users/me
 Response 200:
 { "id": "uuid", "email": "user@example.com", "display_name": "Murtaza",   "avatar_url": "https://supabase.co/storage/v1/object/sign/avatars/uuid/profile.jpg?token=...",   "subscription_status": "pro", "subscription_expires_at": "2026-03-14T00:00:00Z",   "streak_count": 7, "items_saved_this_month": 45,   "notification_permission": "granted", "reminder_time": "19:00:00+00",   "reminder_days": ["mon","tue","wed","thu","fri","sat","sun"],   "morning_digest": false }
 Computed flags, present only when true: notification_reask_due, trial_expiry_banner_due, upsell_banner_due (trial users whose account is ≥ 5 days old — PRD §8.3 day-5 soft upsell; the app snoozes it for 7 days on dismiss), downgrade_banner_due (free plan — PRD §3.7.4 banner; the app dismisses it per session). (Audiences revised 2026-11-24, ADR-0023.) (morning_digest and upsell_banner_due added 2026-11-23.)
+First social sign-in (added 2026-11-30, ADR-0026): if the caller's Supabase account has no Oshi account yet (Google or Apple sign-in), this request creates it (user row, 11 default categories, 7-day trial) and the response carries just_created: true. Only that first response has the flag.
 Account pending deletion (PRD §3.7.5): account_deleted_at and purge_after (ISO timestamps) are present while the account is soft-deleted but still restorable. (Added 2026-11-24.)
 PATCH /users/me also accepts analytics_opt_out (boolean): mirrors the app's analytics toggle so server-side events respect it (added 2026-11-24, ADR-0024).
 POST /users/me/restore

@@ -5,6 +5,7 @@ import { requireAuth } from '../middleware/auth';
 import { supabaseAdmin } from '../middleware/auth';
 import { AppError, Errors } from '../middleware/errorHandler';
 import { purgeDate } from '../services/purgeService';
+import { accountFromAuthUser, provisionUser } from '../services/userProvisioning';
 import { prisma } from '../lib/prisma';
 
 const router = Router();
@@ -159,14 +160,30 @@ router.get(
     try {
       const userId = req.userId;
 
-      const user = await prisma.user.findUnique({
+      let user = await prisma.user.findUnique({
         where: { id: userId },
         select: getMeSelect,
       });
 
+      // First sign-in through Google or Apple: Supabase created the auth user,
+      // so the Oshi account doesn't exist yet. Every sign-in path loads this
+      // endpoint first, so it's where social accounts are set up (ADR-0026).
+      let isJustCreated = false;
       if (!user) {
-        next(Errors.notFound('User'));
-        return;
+        const { data: authData, error: authError } =
+          await supabaseAdmin.auth.admin.getUserById(userId);
+        if (authError || !authData.user) {
+          next(Errors.notFound('User'));
+          return;
+        }
+        isJustCreated = await provisionUser(accountFromAuthUser(authData.user));
+        user = await prisma.user.findUnique({
+          where: { id: userId },
+          select: getMeSelect,
+        });
+        if (!user) {
+          throw Errors.internal('Could not set up the Oshi account for this sign-in.');
+        }
       }
 
       // ── Compute notification_reask_due flag ───────────────────────────────
@@ -190,6 +207,10 @@ router.get(
 
       // ── Build response ────────────────────────────────────────────────────
       const response: Record<string, unknown> = formatUser(user);
+
+      if (isJustCreated) {
+        response.just_created = true;
+      }
 
       if (notificationReaskDue) {
         response.notification_reask_due = true;

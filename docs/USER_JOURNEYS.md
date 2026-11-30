@@ -62,7 +62,7 @@ flowchart LR
 
 **Trigger:** user browsing. **Covers:** TC-LIB-01…08, TC-ACT-01…07.
 
-- Switch category tabs (instant, client-side) · search (title/creator/summary/tags/URL) · platform + status chips (independent) · sort picker (5 modes) · grid/list toggle.
+- Switch category tabs (instant, client-side) · search (title/creator/summary/note/tags/URL, across all categories, matches highlighted) · platform + status chips (independent) · sort picker (5 modes) · grid/list toggle.
 - List view swipes: right = Done, left = Delete. Card kebab: done/skip/edit-category/note/delete. Every action is optimistic with a 5s **Undo** toast; failed API calls roll the card back.
 - Open a card → ContentDetail modal → "Open" launches the source app/URL, records an `opened` engagement signal (feeds smart sort), sets `viewed_at`.
 
@@ -159,3 +159,4 @@ Session restored from SecureStore → JWT synced to App Group → RevenueCat/Pos
 | 1.3 | 2026-11-24 04:48 | J4 tap routing + per-category variant; J12 account restore. |
 | 1.4 | 2026-11-24 16:23 | J9 banner audiences (ADR-0023) and the downgraded save block. |
 | 1.5 | 2026-11-30 10:30 | J1 Google variant (ADR-0026). |
+| 1.6 | 2026-11-30 13:30 | J5 search scope per PRD §3.3.8. |

@@ -60,6 +60,7 @@ const UPSELL_SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * Filter allSaves by category, search, platform, and status.
+ * A non-empty search ignores the category tab (PRD §3.3.8).
  * Platform and status are independent: only apply when their array is non-empty.
  * - Only platform chips selected → show saves matching that platform (any status).
  * - Only status chips selected → show saves matching that status (any platform).
@@ -73,20 +74,30 @@ function applyFilter(
   statusFilter: string[],
 ): SaveData[] {
   let result = allSaves;
+  const q = searchQuery.trim().toLowerCase();
 
-  if (activeCategoryId) {
+  // PRD §3.3.8: a search covers every category, whichever tab is open
+  if (activeCategoryId && !q) {
     result = result.filter((sv) => sv.category?.id === activeCategoryId);
   }
 
-  const q = searchQuery.trim().toLowerCase();
   if (q) {
+    // Scope per PRD §3.3.8: title, summary, personal note, tags, creator (+ the link)
     result = result.filter((sv) => {
       const title = sv.title?.toLowerCase() ?? '';
       const creator = sv.creator_name?.toLowerCase() ?? '';
       const summary = sv.summary?.toLowerCase() ?? '';
+      const note = sv.user_note?.toLowerCase() ?? '';
       const tags = Array.isArray(sv.tags) ? sv.tags : [];
       const tagMatch = tags.some((t) => typeof t === 'string' && t.toLowerCase().includes(q));
-      return title.includes(q) || creator.includes(q) || summary.includes(q) || tagMatch || sv.url?.toLowerCase().includes(q);
+      return (
+        title.includes(q) ||
+        creator.includes(q) ||
+        summary.includes(q) ||
+        note.includes(q) ||
+        tagMatch ||
+        sv.url?.toLowerCase().includes(q)
+      );
     });
   }
 

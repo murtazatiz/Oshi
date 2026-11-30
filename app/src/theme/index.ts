@@ -18,6 +18,8 @@ export interface ColorTokens {
   error: string;
   skeletonBase: string;
   skeletonHighlight: string;
+  /** PRD §3.3.8 — yellow background behind search matches in card titles */
+  searchHighlight: string;
 }
 
 const colors: ColorTokens = {
@@ -35,6 +37,7 @@ const colors: ColorTokens = {
   error: '#EF4444',
   skeletonBase: '#E0E0E0',
   skeletonHighlight: '#F5F5F5',
+  searchHighlight: '#FDE68A',
 };
 
 // ─────────────────────────────────────────────
@@ -50,6 +53,7 @@ const darkColors: ColorTokens = {
   border: '#2A2A3E',
   skeletonBase: '#2A2A3E',
   skeletonHighlight: '#3A3A4E',
+  searchHighlight: '#8A6D00',
 };
 
 // ─────────────────────────────────────────────

@@ -20,7 +20,15 @@ Entry template:
 
 ---
 
-## 2026-11-30 — Google sign-in (10:30 UTC, branch `claude/claude-md-mm3k18orohhzfkc4-Y2yiI`)
+## 2026-11-30 — Google sign-in and search (10:30–13:30 UTC, branch `claude/claude-md-mm3k18orohhzfkc4-Y2yiI`)
+
+### FIX-20261130-02 — Search missed notes, stayed inside the open tab, and had no highlight or no-results message
+- **Area:** app · **Severity:** bug (PRD §3.3.8 drift)
+- **Symptom:** Searching never found words from your personal notes, only searched the category tab you were on, didn't highlight matches (the HomeScreen header comment claimed it did), and an empty search showed "Your saved content will appear here" as if the library were empty.
+- **Root cause:** `applyFilter` applied the category filter before the search and never read `user_note`. No highlight or search empty state was ever built.
+- **Fix:** `savesStore.applyFilter` skips the category filter while there's search text and also matches `user_note`. `OshiCard` takes `highlightQuery` and wraps every case-insensitive match in the title with the new `searchHighlight` theme token (yellow in light mode, dark amber in dark mode); `HomeScreen` passes the search text through `SwipeableCard`. `OshiEmptyState` gains a `search` type: `No results for "…"` with a hint, or "No saves match these filters" when only chips are on.
+- **Verified by:** `npx tsc --noEmit`. `applyFilter` and `splitForHighlight` were run on sample saves: a note-only match from another tab is found from the Food and Travel tabs; search plus a status chip narrows correctly; no-match returns nothing; highlights mark every occurrence, any capitalisation. On-device: TC-LIB-03 (rewritten).
+- **Commit:** see git log · **Related:** PRD §3.3.8, TC-LIB-03
 
 ### FIX-20261130-01 — "Continue with Google" did nothing, and Google accounts had no Oshi account
 - **Area:** app + backend · **Severity:** bug
@@ -433,6 +441,7 @@ The remaining items from the 2026-09-18 architecture review's backlog that didn'
 | 1.4 | 2026-11-23 07:05 | Backlog wave: fonts, dark-mode navigation, category pickers, Settings categories, purge (FIX-20261123-06…10); expo-share-intent open item. |
 | 1.7 | 2026-11-24 16:47 | Cutover wizard + P0 count correction (FIX-20261124-11). |
 | 1.8 | 2026-11-25 01:55 | Product confirmations for ADR-0019, ADR-0023 and FIX-20261124-09; PRD updated. |
+| 1.11 | 2026-11-30 13:30 | Search fixes per PRD §3.3.8 (FIX-20261130-02). |
 | 1.10 | 2026-11-30 10:30 | Google sign-in fix (FIX-20261130-01, ADR-0026). |
 | 1.9 | 2026-11-29 14:50 | Render Blueprint replaces the expired Railway setup (FIX-20261129-01, ADR-0025). |
 | 1.6 | 2026-11-24 16:23 | Wave 6: banner split + downgrade banner, downgraded save block, server-side analytics with stored opt-out (FIX-20261124-08…10). |

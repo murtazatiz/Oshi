@@ -11,6 +11,10 @@
  *               and choose Oshi.'
  *   • CTA: 'How to Save Your First Item' → 3-step bottom sheet tutorial.
  *
+ * 'search' type (PRD §3.3.8 — a search or filter chips matched nothing):
+ *   • Headline: 'No results for "[query]"' (or 'No saves match these filters')
+ *   • Subtext: suggestion to try different keywords.
+ *
  * 'category' type (category exists but has no saves):
  *   • Large category emoji illustration.
  *   • Headline: 'Nothing in [categoryName] yet'
@@ -345,16 +349,60 @@ function TutorialSheet({ visible, onClose }: TutorialSheetProps): React.JSX.Elem
 // OshiEmptyState — public component
 // ─────────────────────────────────────────────────────────────────────────────
 export interface OshiEmptyStateProps {
-  /** 'global' = no saves anywhere; 'category' = this category is empty */
-  type: 'global' | 'category';
+  /**
+   * 'global' = no saves anywhere; 'category' = this category is empty;
+   * 'search' = a search or filter chips matched nothing (PRD §3.3.8)
+   */
+  type: 'global' | 'category' | 'search';
   /** Required when type = 'category' */
   categoryName?: string;
+  /** The search text, when type = 'search' (empty when only chips are filtering) */
+  query?: string;
 }
 
-export function OshiEmptyState({ type, categoryName }: OshiEmptyStateProps): React.JSX.Element {
+export function OshiEmptyState({ type, categoryName, query }: OshiEmptyStateProps): React.JSX.Element {
   const { colors, theme } = useTheme();
   const { typography, spacing, borderRadius } = theme;
   const [tutorialVisible, setTutorialVisible] = useState(false);
+
+  if (type === 'search') {
+    const trimmedQuery = query?.trim() ?? '';
+    return (
+      <View style={[styles.root, { backgroundColor: colors.background }]}>
+        <Text style={styles.categoryEmoji}>🔍</Text>
+        <Text
+          style={[
+            styles.headline,
+            {
+              color: colors.textPrimary,
+              fontFamily: typography.display.fontFamily,
+              fontSize: 22,
+              lineHeight: 30,
+              fontWeight: '700',
+              textAlign: 'center',
+              marginBottom: spacing.sm,
+              paddingHorizontal: spacing.xl,
+            },
+          ]}
+        >
+          {trimmedQuery ? `No results for "${trimmedQuery}"` : 'No saves match these filters'}
+        </Text>
+        <Text
+          style={{
+            color: colors.textSecondary,
+            ...typography.body,
+            textAlign: 'center',
+            lineHeight: 26,
+            paddingHorizontal: spacing.xl,
+          }}
+        >
+          {trimmedQuery
+            ? 'Try different keywords or check the spelling. Search looks through titles, summaries, notes, tags and creators in every category.'
+            : 'Try turning off some of the filters.'}
+        </Text>
+      </View>
+    );
+  }
 
   if (type === 'global') {
     return (

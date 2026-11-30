@@ -90,6 +90,8 @@ export interface OshiCardProps {
   isSelected?: boolean;
   isMultiSelectActive?: boolean;
   onToggleSelect?: (save: SaveData) => void;
+  /** The Library search text; matches in the title get a highlight (PRD §3.3.8) */
+  highlightQuery?: string;
 }
 
 export type MenuAction =
@@ -185,6 +187,31 @@ function OshiCategoryChip({
   );
 }
 
+/**
+ * Split text into plain and matching parts for the search highlight.
+ * Case-insensitive; every occurrence of the query is marked.
+ */
+export function splitForHighlight(
+  text: string,
+  query: string,
+): { text: string; isMatch: boolean }[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return [{ text, isMatch: false }];
+
+  const haystack = text.toLowerCase();
+  const parts: { text: string; isMatch: boolean }[] = [];
+  let from = 0;
+  let at = haystack.indexOf(needle, from);
+  while (at !== -1) {
+    if (at > from) parts.push({ text: text.slice(from, at), isMatch: false });
+    parts.push({ text: text.slice(at, at + needle.length), isMatch: true });
+    from = at + needle.length;
+    at = haystack.indexOf(needle, from);
+  }
+  if (from < text.length) parts.push({ text: text.slice(from), isMatch: false });
+  return parts;
+}
+
 /** Processing title with pulse animation */
 function PulsingTitle({ platform, colors }: { platform: Platform_; colors: ColorTokens }): React.JSX.Element {
   const opacity = useRef(new Animated.Value(1)).current;
@@ -224,6 +251,7 @@ export function OshiCard({
   isSelected,
   isMultiSelectActive,
   onToggleSelect,
+  highlightQuery,
 }: OshiCardProps): React.JSX.Element {
   const { colors, theme } = useTheme();
   const { typography, spacing, borderRadius, shadows } = theme;
@@ -429,7 +457,15 @@ export function OshiCard({
         style={[isGrid ? styles.gridTitle : styles.listTitle, { color: titleColor, ...typography.heading2 }]}
         numberOfLines={2}
       >
-        {save.title}
+        {splitForHighlight(save.title, highlightQuery ?? '').map((part, index) =>
+          part.isMatch ? (
+            <Text key={index} style={{ backgroundColor: colors.searchHighlight }}>
+              {part.text}
+            </Text>
+          ) : (
+            part.text
+          ),
+        )}
       </Text>
     );
   }

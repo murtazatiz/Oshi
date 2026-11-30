@@ -79,7 +79,7 @@ YouTube via Data API v3 (full); Instagram/TikTok/Twitter via Open Graph **only**
 
 **The derive-once invariant** (ADR-0012): visible `saves` ≡ `applyFilter(allSaves, activeCategoryId, searchQuery, platformFilter, statusFilter)`, enforced by the single `withDerivedSaves` helper. The saves array is **never cleared before a fetch completes** (ADR-0002) — stale cards + spinner beat a blank screen.
 
-**Search** matches title, creator, summary, tags, and URL (client-side, case-insensitive, 300ms debounce). **Platform and status chip filters are independent** — each applies only when its selection is non-empty.
+**Search** (PRD §3.3.8) matches title, creator, summary, personal note, tags, and URL (client-side, case-insensitive substring, 300ms debounce). While there is search text the category tab is ignored, so results come from every category; clearing the search returns to the tab. Matches are highlighted in card titles (`searchHighlight` token). When a search or chips match nothing, the Library shows `No results for "…"` (or "No saves match these filters" for chips alone) instead of the empty-library message. **Platform and status chip filters are independent** — each applies only when its selection is non-empty.
 
 **Sorts**: `ai_recommended` (default) | `recent` | `oldest` | `shortest` (nulls last) | `manual` (nulls fall back to recency). Sort preference persists in AsyncStorage (`oshi_sort_global`).
 
@@ -170,3 +170,4 @@ Root gate: `Main` renders only when `session !== null` **AND** `onboardingStore.
 | 1.4 | 2026-11-23 07:05 | Nightly purge; category management through savesStore. |
 | 1.5 | 2026-11-24 04:48 | Account restore, profile kept on refresh, per-category reminders, notification tap routing and open logging. |
 | 1.6 | 2026-11-24 16:23 | Banner audiences (ADR-0023), downgraded save block, server-side analytics. |
+| 1.7 | 2026-11-30 13:30 | Search covers notes and every category, highlights title matches, has a no-results state (FIX-20261130-02). |

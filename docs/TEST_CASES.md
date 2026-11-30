@@ -72,7 +72,7 @@ Status legend for cases themselves: *Active* unless marked **Retired** (IDs are 
 |----|---|------|------|-------|----------|
 | TC-LIB-01 | P0 | app | Fetch-all model | Cold-open the Library with a seeded account; observe network | Exactly one `GET /saves?sort=…&limit=500` (no `category_id` param); tab switches, search, chips cause **zero** further GETs |
 | TC-LIB-02 | P0 | app | Category tabs | Switch tabs rapidly | Instant filtering; the list is **never blanked** while data exists (ADR-0002); counts per tab match visible cards |
-| TC-LIB-03 | P1 | app | Search fields | Search a term that appears only in a tag; only in a creator name; only in the URL | All three match (title/creator/summary/tags/URL), case-insensitive, debounced ~300ms |
+| TC-LIB-03 | P1 | app | Search fields and scope | On the Food tab, search a term that appears only in: a tag; a creator name; the URL; your personal note on a save; the title of a save in **another** category. Then search `zzz`, then clear the search | Every one matches (case-insensitive, ~300ms after typing stops), including the other-category save; the typed text has a yellow highlight wherever it appears in card titles (light and dark). `zzz` shows `No results for "zzz"` with a try-other-keywords hint, not the empty-library message. Clearing the search returns to Food's saves. **Regression guard for FIX-20261130-02** (notes weren't searched, search was limited to the open tab, no highlight or no-results message) |
 | TC-LIB-04 | P1 | app | Chips independence | Select only platform chips → then only status chips → then both | Platform-only filters any status; status-only filters any platform; both = AND. Clear-all resets chips UI and store together |
 | TC-LIB-05 | P1 | api | Server search parity | `GET $API/saves?search=foo` | OR-match across title/summary/user_note/creator_name (one shared clause on both sort paths); works combined with `status`/`category_id` |
 | TC-LIB-06 | P1 | app | Sorts | Cycle all 5 sorts | recent=newest-first; oldest inverse; shortest ascending with nulls last; manual honours custom order, nulls fall back to recency; selection survives app restart (AsyncStorage) |
@@ -244,6 +244,7 @@ Status legend for cases themselves: *Active* unless marked **Retired** (IDs are 
 |-------------|------------|--------|
 | 1.0 | 2026-09-18 17:33 | Initial catalogue: 64 cases across 15 areas. |
 | 1.1 | 2026-09-18 18:30 | +4 regression cases for the wave-2 fixes (AUTH-07, LIB-09, SORT-05, CAT-05); AUTH-01/03, ACT-03, NOTIF-03 sharpened; paywall known-blocked note. |
+| 1.9 | 2026-11-30 13:30 | LIB-03 rewritten for PRD §3.3.8 search: notes, all categories, highlight, no-results. |
 | 1.8 | 2026-11-30 10:30 | +AUTH-10 (Google sign-in: first time, returning, cancelled). |
 | 1.7 | 2026-11-24 16:47 | Corrected the priority split, which had been mis-tallied since v1.0 (per-section counts were right). The P0 run can now be driven by `scripts/first-deploy-wizard.sh`, which records to `docs/test-runs/`. |
 | 1.6 | 2026-11-24 16:23 | SUB-08 rewritten (trial upsell), +SUB-09 (downgrade banner), +SUB-10 (downgraded save block), +ANL-02 (server events + opt-out). |

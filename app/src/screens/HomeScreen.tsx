@@ -3,7 +3,7 @@
  *
  * PRD §3.3 — complete implementation:
  *   1.  Category tabs (horizontal scroll, unread badges, accent active)
- *   2.  Search bar (debounced 300ms, highlights matches)
+ *   2.  Search bar (debounced 300ms; searches every category, highlights title matches — PRD §3.3.8)
  *   3.  Sort picker (per-category, AsyncStorage-persisted)
  *   4.  Grid/List view toggle
  *   5.  Skeleton loading / empty states
@@ -113,6 +113,7 @@ interface SwipeableCardProps {
   isSelected: boolean;
   isMultiSelectActive: boolean;
   onToggleSelect: (save: SaveData) => void;
+  highlightQuery: string;
 }
 
 function SwipeableCard({
@@ -128,6 +129,7 @@ function SwipeableCard({
   isSelected,
   isMultiSelectActive,
   onToggleSelect,
+  highlightQuery,
 }: SwipeableCardProps): React.JSX.Element {
   const { colors } = useTheme();
   const translateX = useRef(new RNAnimated.Value(0)).current;
@@ -250,6 +252,7 @@ function SwipeableCard({
             isSelected={isSelected}
             isMultiSelectActive={isMultiSelectActive}
             onToggleSelect={onToggleSelect}
+            highlightQuery={highlightQuery}
           />
         </RNAnimated.View>
       </GestureDetector>
@@ -797,9 +800,11 @@ export default function HomeScreen(): React.JSX.Element {
         isSelected={selectedIds.has(item.id)}
         isMultiSelectActive={isMultiSelectActive}
         onToggleSelect={handleToggleSelect}
+        highlightQuery={searchQuery}
       />
     ),
     [
+      searchQuery,
       viewMode,
       handleCardPress,
       handleMarkDone,
@@ -1061,10 +1066,14 @@ export default function HomeScreen(): React.JSX.Element {
       {isLoading ? (
         <OshiSkeletonList isLoading viewMode={viewMode} containerStyle={styles.listContainer} />
       ) : saves.length === 0 ? (
-        <OshiEmptyState
-          type={activeCategoryId ? 'category' : 'global'}
-          categoryName={activeCategoryName ?? undefined}
-        />
+        hasActiveFilters ? (
+          <OshiEmptyState type="search" query={searchQuery} />
+        ) : (
+          <OshiEmptyState
+            type={activeCategoryId ? 'category' : 'global'}
+            categoryName={activeCategoryName ?? undefined}
+          />
+        )
       ) : (
         <FlatList<SaveData>
           data={saves}

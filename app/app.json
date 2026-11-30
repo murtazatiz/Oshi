@@ -52,8 +52,8 @@
       [
         "expo-notifications",
         {
-          "icon": "./assets/images/adaptive-icon.png",
-          "color": "#1A1A2E",
+          "icon": "./assets/images/notification-icon.png",
+          "color": "#E94560",
           "androidMode": "default"
         }
       ],

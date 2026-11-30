@@ -15,6 +15,8 @@
 2. `RootNavigator` shows Main only when session **and** onboarding-complete are both true — quitting after step 5 resumes onboarding, not the Library.
 3. Empty-state Library nudges the user to share their first link or use Import / the Save URL modal.
 
+**Google variant (TC-AUTH-10):** "Continue with Google" opens Google's page in an in-app browser that closes itself; the first profile load sets up the account (11 categories + trial, ADR-0026). A first-time Google user carries on through onboarding; a returning one goes straight to the Library.
+
 **Outcome:** authenticated user, trial active, 11 category tabs, reminder time set.
 
 ## J2 — Daily core loop: share from another app
@@ -156,3 +158,4 @@ Session restored from SecureStore → JWT synced to App Group → RevenueCat/Pos
 | 1.2 | 2026-11-23 04:23 | J4 Morning Digest variant; J9 upsell-banner trigger. |
 | 1.3 | 2026-11-24 04:48 | J4 tap routing + per-category variant; J12 account restore. |
 | 1.4 | 2026-11-24 16:23 | J9 banner audiences (ADR-0023) and the downgraded save block. |
+| 1.5 | 2026-11-30 10:30 | J1 Google variant (ADR-0026). |

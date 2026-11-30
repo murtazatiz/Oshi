@@ -101,7 +101,10 @@ src/
   routes/             auth, saves, categories, engagement, users, notifications, subscriptions
   services/           aiService, metadataService, youtubeService, smartSortService,
                       notificationService, purgeService, analytics (posthog-node,
-                      respects users.analytics_opt_out — ADR-0024), sentry
+                      respects users.analytics_opt_out — ADR-0024), sentry,
+                      userProvisioning (the only code that creates an Oshi
+                      account: signup, and GET /users/me for a first Google/
+                      Apple sign-in — ADR-0026)
   queue/index.ts      BullMQ queues + enqueue helpers + Redis connection
   workers/            aiProcessor, deadLinkChecker, notificationScheduler
   cron/scheduler.ts   node-cron: daily reminders (every min), monthly counter reset

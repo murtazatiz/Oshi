@@ -37,6 +37,7 @@ Status legend for cases themselves: *Active* unless marked **Retired** (IDs are 
 | TC-AUTH-02 | P0 | app | Onboarding gate | Create account (step 5 of 9), kill the app, reopen | App resumes **onboarding**, not the Library — Main requires session AND onboarding-complete (ADR-0008) |
 | TC-AUTH-03 | P0 | e2e | Password reset loop | Request reset from Login → open email link `oshi://auth/reset?token=…` → set new password | `POST /auth/reset-password {email}` → 200 (even for unknown email); deep link opens the reset screen; `POST /auth/update-password {token,new_password}` → 200; new password signs in, old doesn't. **Regression guard for FIX-20260918-11** (this flow used to 422/404 end-to-end) |
 | TC-AUTH-08 | P0 | e2e | Account restore within 30 days | Delete the account (Settings), then sign back in, once with email and once with Apple/Google. Choose **Restore**; repeat and choose **Keep it deleted**. Separately, set `deleted_at` to 31 days ago and sign in | A "Welcome back" prompt appears on every sign-in path, showing the purge date. Restore: the app works normally and `deleted_at` is null. Keep deleted: signed out, and the account stays queued. Past the window: `POST /users/me/restore` → 404 (and after the purge the account no longer exists) |
+| TC-AUTH-10 | P0 | e2e | Google sign-in | Needs Google set up per `docs/GOOGLE_SIGN_IN_SETUP.md`. (a) Fresh install → onboarding → **Continue with Google** with a Google account that has never used Oshi. (b) Sign out, then Login → **Continue with Google** with the same account. (c) Tap the button, then close the Google page without choosing an account | (a) Google's page opens and closes itself after you pick the account; onboarding carries on to the reminder step; `GET /users/me` returned `just_created: true` once; the account has `subscription_status: "trial"`, your Google name as display name, and the 11 default categories. (b) Straight into the Library, same library, no `just_created`. (c) Back on the same screen, no error, not signed in. **Regression guard for FIX-20261130-01** (the button used to do nothing) |
 | TC-AUTH-09 | P1 | app | Plan survives token refresh | As a free user, keep the app open past a token refresh (≈1h, or force one) | Settings still says Free, "+ Add Category" still shows (Pro) at the limit, and the Morning Digest switch still opens the paywall. **Regression guard for FIX-20261124-03** (free users used to flip to "trial" after the refresh) |
 | TC-AUTH-07 | P1 | api | Signin error code | `POST /auth/signin` with a wrong password | `401` with `code: "INVALID_CREDENTIALS"` per contract §2 (was `UNAUTHORISED` — FIX-20260918-16); message doesn't reveal whether the email exists |
 | TC-AUTH-04 | P1 | app | Sign out hygiene | Sign out from Settings | Returned to Auth stack; SecureStore session cleared; iOS App Group JWT cleared (share extension now queues offline instead of posting) |
@@ -213,7 +214,7 @@ Status legend for cases themselves: *Active* unless marked **Retired** (IDs are 
 | Area | Cases | Journeys |
 |------|-------|----------|
 | Gate 0 | TC-GATE-01 | all |
-| Auth 1 | 9 | J1, J12, J13 |
+| Auth 1 | 10 | J1, J12, J13 |
 | Saves 2 | 7 | J2 |
 | AI 3 | 5 | J2, J10 |
 | Library 4 | 9 | J5 |
@@ -231,7 +232,7 @@ Status legend for cases themselves: *Active* unless marked **Retired** (IDs are 
 | Data retention 16 | 2 | J12 |
 | Analytics 17 | 2 | — |
 
-**Total: 92 cases (P0: 33 · P1: 51 · P2: 8 — plus the P0 gate, so 34 P0 rows in all).**
+**Total: 93 cases (P0: 34 · P1: 51 · P2: 8 — plus the P0 gate, so 35 P0 rows in all).**
 
 > Paywall wiring landed 2026-11-23 (FIX-20261123-01); TC-SUB-01 is no longer known-blocked.
 >
@@ -243,6 +244,7 @@ Status legend for cases themselves: *Active* unless marked **Retired** (IDs are 
 |-------------|------------|--------|
 | 1.0 | 2026-09-18 17:33 | Initial catalogue: 64 cases across 15 areas. |
 | 1.1 | 2026-09-18 18:30 | +4 regression cases for the wave-2 fixes (AUTH-07, LIB-09, SORT-05, CAT-05); AUTH-01/03, ACT-03, NOTIF-03 sharpened; paywall known-blocked note. |
+| 1.8 | 2026-11-30 10:30 | +AUTH-10 (Google sign-in: first time, returning, cancelled). |
 | 1.7 | 2026-11-24 16:47 | Corrected the priority split, which had been mis-tallied since v1.0 (per-section counts were right). The P0 run can now be driven by `scripts/first-deploy-wizard.sh`, which records to `docs/test-runs/`. |
 | 1.6 | 2026-11-24 16:23 | SUB-08 rewritten (trial upsell), +SUB-09 (downgrade banner), +SUB-10 (downgraded save block), +ANL-02 (server events + opt-out). |
 | 1.5 | 2026-11-24 04:48 | +AUTH-08/09 (account restore, plan survives refresh), +NOTIF-08/09/10 (tap routing, per-category reminders, onboarding timezone), new §17 Analytics (ANL-01). |

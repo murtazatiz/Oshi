@@ -13,9 +13,9 @@ import { z } from 'zod';
 
 import { supabaseAdmin, requireAuth } from '../middleware/auth';
 import { authSigninLimiter } from '../middleware/rateLimiter';
-import { DEFAULT_CATEGORIES } from '../constants/defaultCategories';
 import { AppError, Errors } from '../middleware/errorHandler';
 import { prisma } from '../lib/prisma';
+import { provisionUser } from '../services/userProvisioning';
 
 const router = Router();
 
@@ -127,35 +127,9 @@ router.post(
       }
 
       const userId = authData.user.id;
-      const now = new Date();
 
-      // Step 2: create public.users row and seed categories atomically
-      await prisma.$transaction(async (tx) => {
-        await tx.user.create({
-          data: {
-            id: userId,
-            email,
-            displayName: display_name,
-            subscriptionStatus: 'trial',
-            trialStartedAt: now,
-            // TIMETZ column — must be supplied as a plain string in HH:MM:SS+00 format.
-            // Prisma maps this to a String field; omitting it causes Postgres to reject
-            // the implicit default cast and throw "time out of range".
-            reminderTime: '19:00:00',
-          },
-        });
-
-        // Step 3: create all 11 default categories
-        await tx.category.createMany({
-          data: DEFAULT_CATEGORIES.map((cat) => ({
-            userId,
-            name: cat.name,
-            emoji: cat.emoji,
-            sortOrder: cat.sortOrder,
-            isSystemDefault: cat.isSystemDefault,
-          })),
-        });
-      });
+      // Steps 2–3: public.users row + 11 default categories + trial, atomically
+      await provisionUser({ id: userId, email, displayName: display_name });
 
       // Step 4: create a session — admin.createUser does not return one,
       // so we sign in immediately with the email and password to obtain tokens.

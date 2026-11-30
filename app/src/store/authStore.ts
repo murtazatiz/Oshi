@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import type { Session, User } from '@supabase/supabase-js';
 import * as AppleAuthentication from 'expo-apple-authentication';
+import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
 import { supabase } from '../services/supabase';
 import { apiClient } from '../services/apiClient';
@@ -18,6 +19,12 @@ export interface AuthUser {
   subscriptionStatus: 'free' | 'trial' | 'pro' | 'cancelled';
   streakCount: number;
   itemsSavedThisMonth: number;
+}
+
+/** Outcome of a completed Google sign-in; null from signInWithGoogle means the user backed out. */
+export interface SocialSignInResult {
+  /** True on the account's first sign-in — the server just set it up (ADR-0026) */
+  isNewAccount: boolean;
 }
 
 /** PRD §3.7.5 — the signed-in account is soft-deleted and can still be restored. */
@@ -47,7 +54,7 @@ interface AuthActions {
   /** iOS Apple Sign In via Supabase OAuth — PRD §3.5.1 */
   signInWithApple: () => Promise<void>;
   /** Google Sign In via Supabase OAuth — PRD §3.5.1 */
-  signInWithGoogle: () => Promise<void>;
+  signInWithGoogle: () => Promise<SocialSignInResult | null>;
   signOut: () => Promise<void>;
   /** Undo a pending account deletion (POST /users/me/restore). Throws on failure. */
   restoreAccount: () => Promise<void>;
@@ -79,6 +86,40 @@ function extractErrorMessage(err: unknown): string {
 interface ProfileResult {
   profile: Partial<AuthUser> | undefined;
   pendingRestore: PendingAccountRestore | null;
+  /** The server set the account up on this request (first social sign-in) */
+  isNewAccount: boolean;
+}
+
+/** Where Google sends the browser back to; must be in Supabase's Redirect URLs list. */
+const OAUTH_REDIRECT_URL = 'oshi://auth/callback';
+
+/**
+ * True while signInWithGoogle is completing a sign-in itself, so the
+ * onAuthStateChange listener doesn't load the profile a second time.
+ */
+let isSocialSignInInFlight = false;
+
+/**
+ * Read the parameters Supabase appends to the OAuth redirect: tokens in the
+ * #fragment (implicit flow), an auth code in the ?query (PKCE), or an error.
+ * Parsed by hand because React Native's URLSearchParams is incomplete.
+ */
+function parseOAuthRedirect(url: string): Record<string, string> {
+  const params: Record<string, string> = {};
+  const hashIndex = url.indexOf('#');
+  const beforeHash = hashIndex === -1 ? url : url.slice(0, hashIndex);
+  const fragment = hashIndex === -1 ? '' : url.slice(hashIndex + 1);
+  const queryIndex = beforeHash.indexOf('?');
+  const query = queryIndex === -1 ? '' : beforeHash.slice(queryIndex + 1);
+
+  for (const pair of `${query}&${fragment}`.split('&')) {
+    if (!pair) continue;
+    const eq = pair.indexOf('=');
+    const key = decodeURIComponent((eq === -1 ? pair : pair.slice(0, eq)).replace(/\+/g, ' '));
+    const value = eq === -1 ? '' : decodeURIComponent(pair.slice(eq + 1).replace(/\+/g, ' '));
+    params[key] = value;
+  }
+  return params;
 }
 
 /**
@@ -96,6 +137,7 @@ async function fetchProfile(): Promise<ProfileResult> {
       items_saved_this_month: number;
       account_deleted_at?: string;
       purge_after?: string;
+      just_created?: boolean;
     }>('/users/me');
     const d = res.data;
     return {
@@ -110,10 +152,11 @@ async function fetchProfile(): Promise<ProfileResult> {
         d.account_deleted_at && d.purge_after
           ? { deletedAt: d.account_deleted_at, purgeAfter: d.purge_after }
           : null,
+      isNewAccount: d.just_created === true,
     };
   } catch {
     // Profile fetch failed — proceed with minimal user data from the JWT
-    return { profile: undefined, pendingRestore: null };
+    return { profile: undefined, pendingRestore: null, isNewAccount: false };
   }
 }
 
@@ -197,12 +240,15 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
           // Preserve the expired message so LoginScreen can show it
           sessionExpiredMessage: get().sessionExpiredMessage,
         });
-      } else if (event === 'SIGNED_IN' && session && get().user?.id !== session.user.id) {
-        // A new account signed in through a path that didn't load the profile
-        // itself (Google OAuth arrives here after the browser redirect)
+      } else if (
+        event === 'SIGNED_IN' &&
+        session &&
+        !isSocialSignInInFlight &&
+        get().user?.id !== session.user.id
+      ) {
+        // A new account signed in through a path that didn't load the profile itself
         void fetchProfile().then(({ profile, pendingRestore }) => {
           set({ session, user: mapUser(session.user, profile), pendingAccountRestore: pendingRestore });
-          if (session.user.app_metadata?.provider === 'google') analytics.accountSignedIn('google');
         });
       } else if (session) {
         // Token refresh etc. — same account, keep its loaded profile
@@ -333,28 +379,70 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
   },
 
   /**
-   * Google Sign In via Supabase OAuth.
-   * Opens the Supabase OAuth URL in a browser; Supabase handles the redirect
-   * back to the app via the oshi:// deep link scheme.
-   * Full native Google Sign In (with idToken) requires @react-native-google-signin/google-signin
-   * and is wired in a future task.
+   * Google Sign In via Supabase OAuth (PRD §3.5.1).
+   * Supabase returns Google's sign-in URL; on a phone nothing opens it for us,
+   * so expo-web-browser shows it in an auth session that closes when Google
+   * redirects to oshi://auth/callback. The tokens in that redirect become the
+   * Supabase session, then the profile load sets up the Oshi account on a
+   * first sign-in (ADR-0026). Resolves null if the user backs out.
    */
-  async signInWithGoogle(): Promise<void> {
+  async signInWithGoogle(): Promise<SocialSignInResult | null> {
     analytics.socialAuthAttempted('google');
     set({ isLoading: true, error: null });
+    isSocialSignInInFlight = true;
 
     try {
-      const { error } = await supabase.auth.signInWithOAuth({
+      const { data, error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
-        options: { redirectTo: 'oshi://auth/callback' },
+        options: { redirectTo: OAUTH_REDIRECT_URL, skipBrowserRedirect: true },
       });
-
       if (error) throw error;
-      // Session arrives via onAuthStateChange after the OAuth redirect
+      if (!data.url) throw new Error('Google sign-in could not start. Please try again.');
+
+      const result = await WebBrowser.openAuthSessionAsync(data.url, OAUTH_REDIRECT_URL);
+      if (result.type !== 'success') return null;
+
+      const params = parseOAuthRedirect(result.url);
+      const redirectError = params['error_description'] ?? params['error'];
+      if (redirectError) throw new Error(redirectError);
+
+      const accessToken = params['access_token'];
+      const refreshToken = params['refresh_token'];
+      const authCode = params['code'];
+      let session: Session | null = null;
+
+      if (accessToken && refreshToken) {
+        const { data: sessionData, error: sessionError } = await supabase.auth.setSession({
+          access_token: accessToken,
+          refresh_token: refreshToken,
+        });
+        if (sessionError) throw sessionError;
+        session = sessionData.session;
+      } else if (authCode) {
+        const { data: sessionData, error: sessionError } =
+          await supabase.auth.exchangeCodeForSession(authCode);
+        if (sessionError) throw sessionError;
+        session = sessionData.session;
+      }
+      if (!session) throw new Error('Google sign-in did not return a session. Please try again.');
+
+      const { profile, pendingRestore, isNewAccount } = await fetchProfile();
+      set({
+        session,
+        user: mapUser(session.user, profile),
+        pendingAccountRestore: pendingRestore,
+      });
+      if (isNewAccount) {
+        analytics.accountCreated('google');
+      } else {
+        analytics.accountSignedIn('google');
+      }
+      return { isNewAccount };
     } catch (err) {
       set({ error: extractErrorMessage(err) });
       throw err;
     } finally {
+      isSocialSignInInFlight = false;
       set({ isLoading: false });
     }
   },

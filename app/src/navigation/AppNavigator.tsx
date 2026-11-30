@@ -151,6 +151,11 @@ const linking: LinkingOptions<RootStackParamList> = {
       void Linking.openSettings();
       return undefined;
     }
+    // oshi://auth/callback is Google sign-in returning to the app; the auth
+    // session in authStore.signInWithGoogle consumes it, so it's not a screen.
+    if (path.startsWith('auth/callback')) {
+      return undefined;
+    }
     // Fall through to the default resolver for all other paths
     const { getStateFromPath: defaultGetState } =
       require('@react-navigation/native') as typeof import('@react-navigation/native');

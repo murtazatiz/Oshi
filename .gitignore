@@ -3,7 +3,8 @@
 node_modules/
 backend/dist/
 
-# Local AI-assistant tooling installed via `npx skills add` — not product code
+# Local AI-assistant tooling installed via `npx skills add` — not product code.
+# .claude/skills/ is committed on purpose: shared Claude Code skills that every
+# session on this repo should get (see .claude/skills/README.md).
 .agents/
 skills-lock.json
-.claude/skills/

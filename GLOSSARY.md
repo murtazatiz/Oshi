@@ -1,0 +1,45 @@
+# Oshi
+
+Oshi is a smart content inbox: people save links from anywhere, AI sorts and summarises each one, and reminders nudge them back to what they saved.
+
+## Apps
+
+**Phone app**:
+The Oshi app for iPhone and Android phones, and the place a person saves from the share sheet and receives reminders.
+_Avoid_: mobile client, mobile app, native app
+
+**Web app**:
+The Oshi app that runs in a desktop or laptop browser, used to browse, read and organise the **Library** on a big screen.
+_Avoid_: desktop app, site, website, web client, dashboard
+
+## Account
+
+**Account data**:
+Everything that belongs to a person's account rather than to one device (their **Saves**, **Categories**, reminder settings, profile, plan and **Streak**), which is identical in every app they use.
+_Avoid_: user data, cloud data
+
+**Device preference**:
+A look-and-feel choice that belongs to one device and stays there, such as light or dark mode, grid or list view, and sort order.
+_Avoid_: setting (on its own), local data
+
+**Sync**:
+Keeping **Account data** the same in the **Phone app** and the **Web app**, so a change made in one appears in the other within seconds while both are open.
+_Avoid_: refresh, mirror, backup
+
+## Library
+
+**Save**:
+One link a person has kept in Oshi, with the AI's summary, its **Category**, and whether it is unread, done or skipped.
+_Avoid_: bookmark, item, post, link (for the stored thing)
+
+**Library**:
+All of a person's **Saves**, viewed together and filtered by **Category**.
+_Avoid_: inbox, feed, collection
+
+**Category**:
+A named group of **Saves**: one of the 11 every account starts with, or a custom one the person made.
+_Avoid_: folder, tag, collection
+
+**Streak**:
+The run of consecutive reminder days on which a person came back and opened at least one **Save**, which drops to zero after a missed day.
+_Avoid_: chain, run

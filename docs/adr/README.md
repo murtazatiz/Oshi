@@ -34,5 +34,7 @@
 | [0024](0024-server-analytics-with-stored-opt-out.md) | Server-side analytics, with the opt-out stored on the user | Accepted | 2026-11-24 |
 | [0025](0025-backend-on-render-free-tier-for-testing.md) | The backend runs on Render, on the free plan while testing | Accepted | 2026-11-29 |
 | [0026](0026-social-accounts-provisioned-on-first-profile-load.md) | Social sign-in accounts are set up on the first profile load | Accepted | 2026-11-30 |
+| [0027](0027-web-app-is-a-separate-nextjs-companion.md) | The web app is a separate Next.js companion, hosted on Vercel | Accepted | 2026-12-01 |
+| [0028](0028-pro-sold-on-web-via-revenuecat-web-billing.md) | Pro is sold on the web through RevenueCat Web Billing | Accepted | 2026-12-01 |
 
-**Doc version:** 1.1 · **Created:** 2026-09-18 17:34 UTC · **Last updated:** 2026-11-30 10:30 UTC (ADR-0026)
+**Doc version:** 1.1 · **Created:** 2026-09-18 17:34 UTC · **Last updated:** 2026-12-01 (ADR-0027, ADR-0028)

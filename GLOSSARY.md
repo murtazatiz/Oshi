@@ -22,6 +22,18 @@ _Avoid_: user data, cloud data
 A look-and-feel choice that belongs to one device and stays there, such as light or dark mode, grid or list view, and sort order.
 _Avoid_: setting (on its own), local data
 
+**Trial**:
+The 7 days of **Pro** every new account gets, starting when the account is created in either app.
+_Avoid_: free trial period, intro period
+
+**Pro**:
+The paid plan, bought in the **Phone app** or the **Web app**, that lifts the free limits in every app the person uses.
+_Avoid_: premium, subscription (for the plan itself), paid tier
+
+**Free plan**:
+What an account is on when it has no **Trial** or **Pro**, with a monthly cap on new **Saves** and custom **Categories** shared across every app.
+_Avoid_: basic, downgraded, free tier
+
 **Sync**:
 Keeping **Account data** the same in the **Phone app** and the **Web app**, so a change made in one appears in the other within seconds while both are open.
 _Avoid_: refresh, mirror, backup

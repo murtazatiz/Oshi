@@ -53,5 +53,5 @@ A named group of **Saves**: one of the 11 every account starts with, or a custom
 _Avoid_: folder, tag, collection
 
 **Streak**:
-The run of consecutive reminder days on which a person came back and opened at least one **Save**, which drops to zero after a missed day.
+The number of days in a row on which a person opened at least one **Save**, in either app, which drops to zero after a day without one.
 _Avoid_: chain, run

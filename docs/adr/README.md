@@ -36,5 +36,6 @@
 | [0026](0026-social-accounts-provisioned-on-first-profile-load.md) | Social sign-in accounts are set up on the first profile load | Accepted | 2026-11-30 |
 | [0027](0027-web-app-is-a-separate-nextjs-companion.md) | The web app is a separate Next.js companion, hosted on Vercel | Accepted | 2026-12-01 |
 | [0028](0028-pro-sold-on-web-via-revenuecat-web-billing.md) | Pro is sold on the web through RevenueCat Web Billing | Accepted | 2026-12-01 |
+| [0029](0029-streak-counts-days-a-save-is-opened-in-either-app.md) | A streak counts days in a row on which a save is opened, in either app | Accepted | 2026-12-01 |
 
-**Doc version:** 1.1 · **Created:** 2026-09-18 17:34 UTC · **Last updated:** 2026-12-01 (ADR-0027, ADR-0028)
+**Doc version:** 1.1 · **Created:** 2026-09-18 17:34 UTC · **Last updated:** 2026-12-01 (ADR-0027 to ADR-0029)

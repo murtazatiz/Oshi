@@ -343,3 +343,13 @@ keep edits formatted and type-clean.
   `main` lacks, then ask the owner to delete it (sessions can't delete
   remote branches).
 - Commit with clear messages; only commit/push when asked.
+
+## Agent skills
+
+### Issue tracker
+GitHub Issues in `murtazatiz/Oshi`, through `gh api` REST. See `docs/agents/issue-tracker.md`.
+
+### Domain docs
+Single context: `GLOSSARY.md` at the root, decisions in `docs/adr/`. Use the
+glossary's terms (e.g. "phone app" and "web app", never "mobile client" or
+"site") and flag anything that contradicts an ADR.

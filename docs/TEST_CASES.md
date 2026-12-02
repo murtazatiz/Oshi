@@ -3,7 +3,7 @@
 > The regression catalogue. **Before merging any feature, run the sections it touches; before any release, run every P0.**
 > When you add a feature, add its cases here in the same PR — a feature without cases is untested by definition.
 >
-> **Doc version:** 1.0 · **Created:** 2026-09-18 17:33 UTC · **Last updated:** 2026-09-18 17:33 UTC · **App/Backend:** 1.0.0
+> **Doc version:** 1.0 · **Created:** 2026-09-18 17:33 UTC · **Last updated:** 2026-12-02 (web app foundation, #9) · **App/Backend:** 1.0.0
 
 ## How to run
 
@@ -14,6 +14,7 @@ There is no automated test framework yet (ADR-0015) — these are structured man
   `export T="Bearer <jwt>"; export API=http://localhost:3000/api/v1`
 - **[app]** — run in the app (Expo dev client / simulator).
 - **[e2e]** — app + backend + external service together.
+- **[web]** — run in a desktop browser against the web app (`web/`).
 
 **Priorities:** P0 = release-blocking core path · P1 = important, run before feature merges in the area · P2 = edge/rare.
 
@@ -27,7 +28,7 @@ Status legend for cases themselves: *Active* unless marked **Retired** (IDs are 
 
 | ID | P | Type | Case | Steps | Expected |
 |----|---|------|------|-------|----------|
-| TC-GATE-01 | P0 | gate | Both packages typecheck | `cd backend && npm run lint` · `cd app && npx tsc --noEmit` | Both exit 0 with zero errors. This gate was restored on 2026-09-18 (FIX-20260918-03) — treat any new error as a regression, not baseline. |
+| TC-GATE-01 | P0 | gate | All packages typecheck; web builds | `cd backend && npm run lint` · `cd app && npx tsc --noEmit` · `cd web && npm run typecheck && npm run build` | All exit 0 with zero errors. This gate was restored on 2026-09-18 (FIX-20260918-03) — treat any new error as a regression, not baseline. The web build needs no real env values (any `NEXT_PUBLIC_*` placeholders work); added 2026-12-02 with the web app (#9). |
 
 ## 1 · Auth & onboarding
 
@@ -179,6 +180,7 @@ Status legend for cases themselves: *Active* unless marked **Retired** (IDs are 
 | TC-SEC-03 | P1 | api | Response conventions | Inspect any save/category payload | snake_case keys; null optionals omitted; `tags` always an array; timestamps ISO-8601 |
 | TC-SEC-04 | P1 | api | Rate limiting | Hammer `POST /saves` >60/min | 429 from `savesLimiter`; global limiter guards the rest |
 | TC-SEC-05 | P0 | app | Secret hygiene | Grep the app bundle/env usage | Only `EXPO_PUBLIC_*` + anon key on the client; service-role key server-side only; JWT in SecureStore, never AsyncStorage |
+| TC-SEC-06 | P0 | api | Web origins (CORS) | Backend with `WEB_APP_ORIGINS=https://oshi-web.vercel.app`: `curl -si -X OPTIONS $API/saves -H 'Origin: https://oshi-web.vercel.app' -H 'Access-Control-Request-Method: GET'`, then the same with `Origin: https://oshi-web.vercel.app.evil.com` and `Origin: https://other.example` | First returns `Access-Control-Allow-Origin: https://oshi-web.vercel.app`; the look-alike and the unknown origin get no allow header (refused). Unset `WEB_APP_ORIGINS` → the web origin is refused too; the phone (no Origin header) is unaffected |
 
 ## 14 · Deep links
 
@@ -209,6 +211,22 @@ Status legend for cases themselves: *Active* unless marked **Retired** (IDs are 
 | TC-ANL-02 | P2 | e2e | Server events and opt-out | With `POSTHOG_API_KEY` set: send a RevenueCat sandbox INITIAL_PURCHASE and CANCELLATION webhook; let a save finish AI processing; receive a reminder push. Then turn Analytics off in Settings and repeat | Before opt-out: `subscription_purchased` (from_trial false), `subscription_cancelled`, `save_ai_processed`, `notification_sent` appear on that user with `source: server` and `environment: SANDBOX`. After opt-out: `users.analytics_opt_out` is true and none of them are sent. Without `POSTHOG_API_KEY` the backend runs normally and sends nothing |
 | TC-ANL-01 | P2 | app | Plan events fire | With PostHog's live events view open: sign in, switch a tab, search, change sort and view, swipe, multi-select + bulk action, undo, save a URL (new and duplicate), change a category, add a note, hit the save limit | Each action emits its plan event once (e.g. `library_search_performed` once per settled query, not per keystroke). `save_duplicate_detected` carries `platform` and **no URL**. Nothing fires for a user who opted out in Settings |
 
+## 18 · Web app
+
+Run against the web app (`cd web && npm run dev`, with `web/.env.local` pointing at a dev backend and the same Supabase project as the phone) or the Vercel address. Use an account that already has saves from the phone app.
+
+| ID | P | Type | Case | Steps | Expected |
+|----|---|------|------|-------|----------|
+| TC-WEB-01 | P0 | web | Signed-out redirect | In a private window open `/`, then `/anything?x=1` | Both land on Sign in; the second keeps `?next=/anything?x=1` and returns there after signing in |
+| TC-WEB-02 | P0 | web | Email sign-in | Sign in with a wrong password, then the right one | Wrong: "Email or password is incorrect." Right: the Library shows the same Saves and Categories as the phone app, with the signed-in email in the header |
+| TC-WEB-03 | P0 | web | Session persistence and sign out | Sign in, close and reopen the browser, open the web app; then Sign out and open `/` | Still signed in after reopening; after Sign out, `/` goes to Sign in |
+| TC-WEB-04 | P1 | web | Library states | Have one Save processing (just shared on the phone), one failed, one done, one skipped; also try a Category with no Saves | "Sorting with AI…" on the processing card, "Couldn't process this link" on the failed one, Done/Skipped badges, and the empty-Category message. A thumbnail that fails to load falls back to the platform icon |
+| TC-WEB-05 | P1 | web | Category sidebar | Click each Category, then All saves | The grid filters instantly (no network request), the heading follows, counts match the phone |
+| TC-WEB-06 | P1 | web | Light/dark follows the OS | Switch the computer between light and dark mode | The web app follows without a reload |
+| TC-WEB-07 | P1 | web | Narrow window | Resize to ~700px wide | Sidebar moves above the grid; no horizontal scrolling |
+| TC-WEB-08 | P0 | web | Open-redirect guard | Signed in, open `/sign-in?next=https://evil.example` | Stays on the web app's Library |
+| TC-WEB-09 | P1 | web | API unreachable | Stop the backend (or point `NEXT_PUBLIC_API_BASE_URL` at a dead address) and load the Library | "We couldn't load your Library" with Try again; Try again recovers once the backend is back |
+
 ## Coverage map
 
 | Area | Cases | Journeys |
@@ -226,13 +244,14 @@ Status legend for cases themselves: *Active* unless marked **Retired** (IDs are 
 | Notifications 10 | 10 | J4 |
 | Subscription 11 | 10 | J9 |
 | Engagement 12 | 2 | J11 |
-| Security 13 | 5 | — |
+| Security 13 | 6 | — |
 | Deep links 14 | 1 | J4, J12 |
 | Appearance 15 | 2 | all |
 | Data retention 16 | 2 | J12 |
 | Analytics 17 | 2 | — |
+| Web app 18 | 9 | — |
 
-**Total: 93 cases (P0: 34 · P1: 51 · P2: 8 — plus the P0 gate, so 35 P0 rows in all).**
+**Total: 103 cases (P0: 39 · P1: 56 · P2: 8 — plus the P0 gate, so 40 P0 rows in all).**
 
 > Paywall wiring landed 2026-11-23 (FIX-20261123-01); TC-SUB-01 is no longer known-blocked.
 >

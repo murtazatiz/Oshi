@@ -41,6 +41,19 @@ const allowedOrigins: string[] = [
   'https://api.oshi.app',            // Production
 ];
 
+/**
+ * Web app origins (ADR-0027): comma-separated in WEB_APP_ORIGINS, e.g.
+ * "https://oshi-web.vercel.app,http://localhost:3001". Matched exactly, so the
+ * address can move to the owner's own domain at launch without a code change,
+ * and a look-alike host such as "https://oshi-web.vercel.app.evil.com" is refused.
+ */
+const webAppOrigins: ReadonlySet<string> = new Set(
+  (process.env['WEB_APP_ORIGINS'] ?? '')
+    .split(',')
+    .map((o) => o.trim().replace(/\/+$/, ''))
+    .filter((o) => o.length > 0),
+);
+
 const corsOptions: cors.CorsOptions = {
   origin: (origin, callback) => {
     // Allow requests with no origin (mobile apps, curl, Postman, server-to-server)
@@ -50,6 +63,7 @@ const corsOptions: cors.CorsOptions = {
     }
 
     const isAllowed =
+      webAppOrigins.has(origin) ||
       allowedOrigins.some((o) => origin.startsWith(o)) ||
       /^exp:\/\/192\.168\./.test(origin); // Expo Go — dynamic LAN IP
 

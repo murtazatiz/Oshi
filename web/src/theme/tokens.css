@@ -1,0 +1,85 @@
+/*
+ * Oshi design tokens for the web app — the ONE place the look is defined.
+ *
+ * Copied from the phone app's theme (PRD §7: colours, typography, spacing,
+ * radius, shadow) as a stand-in: the owner plans a full UI overhaul of both
+ * apps, so every component reads these variables and never hardcodes a
+ * colour or size. Replace this file and the whole web app changes.
+ *
+ * Light/dark follows the operating system for now (PRD §3.7). A manual choice
+ * (a Device preference stored in the browser) arrives with the settings ticket.
+ */
+
+:root {
+  /* §7.1 Colours (light) */
+  --color-primary: #1a1a2e;
+  --color-secondary: #16213e;
+  --color-accent: #e94560;
+  --color-background: #fafafa;
+  --color-surface: #ffffff;
+  --color-text-primary: #1a1a2e;
+  --color-text-secondary: #666666;
+  --color-text-muted: #999999;
+  --color-border: #e0e0e0;
+  --color-success: #22c55e;
+  --color-warning: #f59e0b;
+  --color-error: #ef4444;
+  --color-skeleton-base: #e0e0e0;
+  --color-skeleton-highlight: #f5f5f5;
+  --color-search-highlight: #fde68a;
+  --color-on-accent: #ffffff;
+  --color-sidebar-active: rgba(233, 69, 96, 0.1);
+
+  /* §7.2 Typography — Sora for display, Inter for everything else */
+  --font-display: var(--font-sora), system-ui, sans-serif;
+  --font-body: var(--font-inter), system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --text-display: 700 32px/40px var(--font-display);
+  --text-h1: 600 24px/32px var(--font-body);
+  --text-h2: 600 18px/26px var(--font-body);
+  --text-body: 400 16px/24px var(--font-body);
+  --text-body-small: 400 14px/20px var(--font-body);
+  --text-caption: 400 12px/16px var(--font-body);
+  --text-button: 600 16px/24px var(--font-body);
+
+  /* §7.3 Spacing */
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 32px;
+  --space-xxl: 48px;
+
+  /* §7.3 Radius */
+  --radius-sm: 8px;
+  --radius-md: 16px;
+  --radius-lg: 20px;
+  --radius-pill: 100px;
+
+  /* §7.3 Shadow */
+  --shadow-card: 0 2px 12px rgba(0, 0, 0, 0.08);
+
+  /* Web layout */
+  --sidebar-width: 260px;
+  --header-height: 64px;
+  --card-min-width: 240px;
+
+  color-scheme: light;
+}
+
+/* §7.4 Dark mode overrides — tokens not listed stay as in light mode */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-background: #0f0f1a;
+    --color-surface: #1a1a2e;
+    --color-text-primary: #ffffff;
+    --color-text-secondary: #aaaaaa;
+    --color-border: #2a2a3e;
+    --color-skeleton-base: #2a2a3e;
+    --color-skeleton-highlight: #3a3a4e;
+    --color-search-highlight: #8a6d00;
+    --color-sidebar-active: rgba(233, 69, 96, 0.18);
+    --shadow-card: 0 2px 12px rgba(0, 0, 0, 0.4);
+
+    color-scheme: dark;
+  }
+}

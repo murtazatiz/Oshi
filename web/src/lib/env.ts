@@ -1,0 +1,25 @@
+/**
+ * Public configuration, read lazily so a build without env vars still
+ * succeeds; a missing value fails loudly the first time it is needed.
+ * Each `process.env.NEXT_PUBLIC_*` is written out in full because Next.js
+ * only inlines literal references into the browser bundle.
+ */
+
+function required(name: string, value: string | undefined): string {
+  if (!value) {
+    throw new Error(`${name} is not set. Copy web/.env.example to web/.env.local (or set it in Vercel).`);
+  }
+  return value;
+}
+
+export function apiBaseUrl(): string {
+  return required('NEXT_PUBLIC_API_BASE_URL', process.env.NEXT_PUBLIC_API_BASE_URL).replace(/\/+$/, '');
+}
+
+export function supabaseUrl(): string {
+  return required('NEXT_PUBLIC_SUPABASE_URL', process.env.NEXT_PUBLIC_SUPABASE_URL);
+}
+
+export function supabaseAnonKey(): string {
+  return required('NEXT_PUBLIC_SUPABASE_ANON_KEY', process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
+}

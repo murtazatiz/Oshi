@@ -45,6 +45,8 @@ services:
         sync: false
       - key: POSTHOG_API_KEY # optional — server analytics are a no-op without it
         sync: false
+      - key: WEB_APP_ORIGINS # web app address(es), comma-separated, e.g. https://oshi-web.vercel.app (ADR-0027)
+        sync: false
 
   # Redis for BullMQ queues and the smart-sort cache. Internal-only.
   - type: keyvalue

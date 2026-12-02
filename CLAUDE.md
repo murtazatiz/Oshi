@@ -11,15 +11,17 @@ revisit their unread library. Free tier is capped (20 saves/month, 3 custom
 categories); **Oshi Pro** unlocks unlimited saves, unlimited categories, faster
 AI processing, and per-category reminders.
 
-This repo is a **monorepo with two independently-installed packages**:
+This repo is a **monorepo with three independently-installed packages**:
 
 | Path       | What it is                          | Stack |
 |------------|-------------------------------------|-------|
 | `app/`     | Mobile client                       | React Native 0.81 + Expo SDK 54 + TypeScript |
 | `backend/` | REST API + async workers + cron     | Node 20 + Express 4 + TypeScript + Prisma |
+| `web/`     | Web app (big-screen companion, ADR-0027) | Next.js 16 (App Router) + React 19 + TypeScript |
 
-There is **no root `package.json`** — `app/` and `backend/` each have their own
-`node_modules` and are installed/run separately.
+There is **no root `package.json`** — `app/`, `backend/` and `web/` each have their own
+`node_modules` and are installed/run separately. There is no shared code package:
+`app/` and `web/` each keep their own client for the same API contract.
 
 ## Authoritative documents
 
@@ -63,6 +65,15 @@ npm run android            # expo run:android
 EAS build profiles live in `app/eas.json` (`development` / `staging` /
 `production`), each injecting a different `EXPO_PUBLIC_API_BASE_URL`.
 
+### Web (`cd web`)
+```bash
+npm install                # install deps
+npm run dev                # next dev on :3001 (3000 is the backend); needs web/.env.local
+npm run typecheck          # tsc --noEmit
+npm run build              # production build (placeholder NEXT_PUBLIC_* values are fine)
+```
+Deploys to **Vercel** (project Root Directory `web`, see `docs/DEPLOY_VERCEL.md`).
+
 ### Testing & type-checking
 - **There is no test framework** wired up (no Jest/Vitest, no `test` script). Do
   not invent test commands. If asked to "run tests", say so and run the
@@ -71,7 +82,9 @@ EAS build profiles live in `app/eas.json` (`development` / `staging` /
   changes:
   - backend: `cd backend && npm run lint`
   - app: `cd app && npx tsc --noEmit`
-- Both `tsconfig.json` files use `"strict": true`. The backend additionally
+  - web: `cd web && npm run typecheck && npm run build`
+- All three `tsconfig.json` files use `"strict": true` (web also enables
+  `noUncheckedIndexedAccess`). The backend additionally
   enables `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes` — this is
   why you'll see patterns like `req.params['id'] as string` and conditional
   object spreads instead of assigning `undefined` to optional fields. **Preserve
@@ -239,6 +252,30 @@ is exported for navigating outside the React tree.
 shadows) from PRD §7, with a dark-mode override set. Use tokens; don't hardcode
 colours/sizes. Light/dark is provided via `ThemeContext`.
 
+## Web app architecture (`web/src`)
+
+A companion to the phone app, not a twin (ADR-0027): Library, reading, adding
+links, categories, settings, plan. No share sheet, no reminders delivered, no
+offline queue.
+
+- **One server for everything.** All data goes through the Express API
+  (`lib/api.ts`, mirrors the phone's `apiClient`: bearer token, one silent
+  refresh on 401, sign-out if that fails). Supabase is used directly only for
+  sign-in (`lib/supabase/client.ts`) and, later, Realtime. Never add Next.js
+  route handlers that read or write Oshi data.
+- **Session:** Supabase's cookie session via `@supabase/ssr` (ADR-0030).
+  `src/proxy.ts` (Next 16's renamed middleware) refreshes it and redirects
+  signed-out visitors to `/sign-in?next=…`; `lib/safeRedirect.ts` guards `next`.
+- **Library model** matches the phone: fetch all saves once (`limit=500`),
+  filter in memory (ADR-0001), never clear before a fetch completes (ADR-0002).
+- **Look:** `theme/tokens.css` is the only place colours/type/spacing live (a
+  stand-in copied from the phone; a full UI overhaul is planned). Components
+  use CSS Modules and only these variables.
+- **Security headers / CSP** in `next.config.ts`: when a ticket adds a service
+  (Sentry, PostHog, RevenueCat), add its hosts to `connect-src` there.
+- Types for API responses live in `lib/types.ts`, written from
+  `API_CONTRACT.md`; platform badges in `lib/platforms.ts` mirror the phone's.
+
 ## API surface (all under `/api/v1`, see `API_CONTRACT.md`)
 
 - **auth**: `POST /auth/signup`, `/signin`, `/reset-password`, + 2 more
@@ -276,13 +313,19 @@ needed vars from code.
 `DIRECT_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `REDIS_URL`,
 `OPENAI_API_KEY`, `YOUTUBE_DATA_API_KEY`, `REVENUECAT_WEBHOOK_AUTH_HEADER`,
 `SENTRY_DSN`, `PORT`, `APP_ENV`/`NODE_ENV`, `POSTHOG_API_KEY` (optional —
-server-side analytics are a no-op without it) and `POSTHOG_HOST` (optional).
+server-side analytics are a no-op without it), `POSTHOG_HOST` (optional) and
+`WEB_APP_ORIGINS` (comma-separated web app addresses allowed by CORS, matched
+exactly; without it the web app is refused).
 
 **App** (`app/.env`, must be `EXPO_PUBLIC_*` to reach the client):
 `EXPO_PUBLIC_API_BASE_URL`, `EXPO_PUBLIC_SUPABASE_URL`,
 `EXPO_PUBLIC_SUPABASE_ANON_KEY`, `EXPO_PUBLIC_REVENUECAT_IOS_KEY`,
 `EXPO_PUBLIC_REVENUECAT_ANDROID_KEY`, `EXPO_PUBLIC_SENTRY_DSN`,
 `EXPO_PUBLIC_POSTHOG_API_KEY`, `APP_ENV`.
+
+**Web** (`web/.env.local` locally, Vercel env vars in production; template in
+`web/.env.example`): `NEXT_PUBLIC_API_BASE_URL`, `NEXT_PUBLIC_SUPABASE_URL`,
+`NEXT_PUBLIC_SUPABASE_ANON_KEY` — the same values the phone app uses.
 
 ## External services
 Supabase (Postgres + Auth + Storage + Realtime), Redis (BullMQ), OpenAI
@@ -333,10 +376,12 @@ keep edits formatted and type-clean.
   (2026-12-01) that all work happens directly on `main`: no feature branches,
   no pull requests. This overrides any session default that names a
   `claude/...` branch — commit on `main` and `git push origin main`.
-- **A push to `main` deploys the backend to Render straight away**
-  (`render.yaml`, `autoDeploy: true`), with no review step. So before every
-  push, run both typechecks (`cd backend && npm run lint`,
-  `cd app && npx tsc --noEmit`) and push only when both pass.
+- **A push to `main` deploys straight away, with no review step.** Render
+  redeploys the backend when the push changes `backend/` (`render.yaml`,
+  `rootDir: backend`); Vercel redeploys the web app when it changes `web/`
+  (`web/vercel.json`). So before every push run all three checks
+  (`cd backend && npm run lint`, `cd app && npx tsc --noEmit`,
+  `cd web && npm run typecheck && npm run build`) and push only when all pass.
 - Start each session with `git pull origin main` (another session may have
   pushed), and pull again right before pushing.
 - Never create other branches. If one appears, merge anything it holds that

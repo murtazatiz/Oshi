@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { safeNextPath } from '@/lib/safeRedirect';
@@ -16,6 +17,12 @@ function friendlyError(message: string): string {
   return 'Sign-in failed. Please try again.';
 }
 
+/** Messages another page leaves for sign-in (?notice=…, #19). */
+const NOTICES: Record<string, string> = {
+  deleted:
+    'Your account will be deleted in 30 days. Changed your mind? Sign in before then and you can restore it.',
+};
+
 export function SignInForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -25,6 +32,8 @@ export function SignInForm() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const canSubmit = email.trim().length > 0 && password.length > 0 && !isSubmitting;
+  const notice = NOTICES[searchParams.get('notice') ?? ''] ?? null;
+  const forgotHref = email.trim() ? `/forgot-password?email=${encodeURIComponent(email.trim())}` : '/forgot-password';
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -50,6 +59,11 @@ export function SignInForm() {
 
   return (
     <form className={styles.form} onSubmit={(e) => void handleSubmit(e)} noValidate>
+      {notice && !errorMessage && (
+        <p className={styles.notice} role="status">
+          {notice}
+        </p>
+      )}
       {errorMessage && (
         <p className={styles.error} role="alert">
           {errorMessage}
@@ -83,6 +97,10 @@ export function SignInForm() {
           required
         />
       </label>
+
+      <Link className={styles.textLink} href={forgotHref}>
+        Forgot password?
+      </Link>
 
       <button className={styles.submit} type="submit" disabled={!canSubmit}>
         {isSubmitting ? 'Signing in…' : 'Sign in'}

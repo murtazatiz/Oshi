@@ -56,7 +56,8 @@ function refreshAccessToken(): Promise<string | null> {
 }
 
 async function signOutAndGoToSignIn(): Promise<void> {
-  await getSupabase().auth.signOut();
+  // This browser only: the session here is already dead, and other devices keep theirs.
+  await getSupabase().auth.signOut({ scope: 'local' });
   if (typeof window !== 'undefined') {
     const here = `${window.location.pathname}${window.location.search}`;
     const next = here === '/' ? '' : `?next=${encodeURIComponent(here)}`;

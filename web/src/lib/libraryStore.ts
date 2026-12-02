@@ -156,6 +156,12 @@ interface LibraryActions {
   /** PATCH /categories/:id: a Category's own reminder time (UTC, Pro), or null for none. */
   setCategoryReminder: (id: string, time: string | null) => Promise<SettingsOutcome>;
 
+  // Account (#19)
+  /** DELETE /users/me: deletion in 30 days. The caller signs out. */
+  deleteAccount: () => Promise<SettingsOutcome>;
+  /** POST /users/me/restore, then reload everything. */
+  restoreAccount: () => Promise<SettingsOutcome>;
+
   // Live changes (lib/realtime.ts)
   /** Merge a whole Save, or add it on top when it's new here. */
   upsertSave: (save: Save) => void;
@@ -742,6 +748,35 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
           `Couldn't save the reminder for ${name}.`,
           'Category reminder times come with Oshi Pro.',
         );
+      }
+    },
+
+    async deleteAccount() {
+      try {
+        await api('/users/me', { method: 'DELETE' });
+        return { kind: 'done' };
+      } catch (err) {
+        // Already waiting to be deleted (another device got there first): the same outcome.
+        if (err instanceof ApiError && err.code === 'NOT_FOUND') return { kind: 'done' };
+        return settingsFailure(err, "Couldn't delete your account.");
+      }
+    },
+
+    async restoreAccount() {
+      try {
+        const restored = await api<Partial<Profile>>('/users/me/restore', { method: 'POST' });
+        set((s) => {
+          if (!s.profile) return {};
+          const { account_deleted_at: _deleted, purge_after: _purge, ...rest } = s.profile;
+          return { profile: { ...rest, ...restored } };
+        });
+        void get().load();
+        return { kind: 'done' };
+      } catch (err) {
+        if (err instanceof ApiError && err.code === 'NOT_FOUND') {
+          return { kind: 'failed', message: 'This account can no longer be restored: its 30 days have passed.' };
+        }
+        return settingsFailure(err, "Couldn't restore your account.");
       }
     },
 

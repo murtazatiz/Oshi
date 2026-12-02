@@ -77,6 +77,10 @@ export interface Profile {
   morning_digest: boolean;
   /** Older servers leave it out: read as "not opted out" */
   analytics_opt_out?: boolean;
+  /** Set while the account waits to be deleted (PRD §3.7.5); it can still be restored */
+  account_deleted_at?: string;
+  /** When the nightly purge removes it for good */
+  purge_after?: string;
 }
 
 /** PATCH /notifications/settings (API contract §6). */

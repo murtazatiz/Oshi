@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
+import { AccountRestorePrompt } from '@/components/AccountRestorePrompt';
 import { AddLinksDialog } from '@/components/AddLinksDialog';
 import { Avatar } from '@/components/Avatar';
 import { CategoryFormDialog, DeleteCategoryDialog } from '@/components/CategoryDialogs';
@@ -17,8 +18,9 @@ import { categoriesLeft, DEFAULT_CATEGORY_EMOJI } from '@/lib/categoryRules';
 import { hasActiveFilters } from '@/lib/libraryFilter';
 import { hasProFeatures, selectVisibleSaves, useLibraryStore } from '@/lib/libraryStore';
 import { FREE_MONTHLY_SAVE_LIMIT } from '@/lib/limits';
-import { resetPresence, startPresence } from '@/lib/presence';
+import { startPresence } from '@/lib/presence';
 import { startLiveUpdates } from '@/lib/realtime';
+import { signOutOfWeb } from '@/lib/session';
 import { getSupabase } from '@/lib/supabase/client';
 import styles from './library.module.css';
 
@@ -99,10 +101,10 @@ export function LibraryView() {
       editCategory: s.editCategory,
       deleteCategory: s.deleteCategory,
       moveCategory: s.moveCategory,
-      reset: s.reset,
+      restoreAccount: s.restoreAccount,
     })),
   );
-  const { load, loadProfile, selectSave, reset } = actions;
+  const { load, loadProfile, selectSave } = actions;
   const [email, setEmail] = useState<string | null>(null);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [isAddOpen, setIsAddOpen] = useState(false);
@@ -231,15 +233,11 @@ export function LibraryView() {
     if (isCategoryDialogStale) setCategoryDialog(null);
   }, [isCategoryDialogStale]);
 
-  async function handleSignOut(): Promise<void> {
+  async function handleSignOut(notice?: 'deleted'): Promise<void> {
     setIsSigningOut(true);
-    const supabase = getSupabase();
-    await supabase.auth.signOut();
-    // Removing the channel (on unmount) stops events; this closes the socket too.
-    void supabase.realtime.disconnect();
-    reset();
-    resetPresence();
-    router.replace('/sign-in');
+    // This browser only: the phone app stays signed in (#19).
+    await signOutOfWeb({ everywhere: false });
+    router.replace(notice ? `/sign-in?notice=${notice}` : '/sign-in');
     router.refresh();
   }
 
@@ -480,6 +478,19 @@ export function LibraryView() {
             );
             void actions.deleteCategory(dialogCategory.id);
           }}
+        />
+      )}
+
+      {profile?.account_deleted_at && (
+        <AccountRestorePrompt
+          purgeAfter={profile.purge_after}
+          onRestore={async () => {
+            const outcome = await actions.restoreAccount();
+            if (outcome.kind === 'failed') return outcome.message;
+            actions.showInfo('Welcome back. Your account is restored.');
+            return null;
+          }}
+          onKeepDeleted={() => handleSignOut('deleted')}
         />
       )}
 

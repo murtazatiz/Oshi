@@ -34,11 +34,18 @@ project as the phone app. Setup takes about 10 minutes.
    Copy it (no trailing slash).
 6. **Let the backend accept the web app:** Render dashboard → `oshi-backend` → **Environment** → add
    `WEB_APP_ORIGINS` = the address from step 5 (several addresses can be comma-separated). Save; Render
-   restarts the backend.
+   restarts the backend. The first address there is also where password reset emails asked for on the web
+   link to (`/reset-password`). If the web app later gets its own domain, put that first, or set
+   `WEB_APP_URL` to it.
 7. **Let Supabase send people back to the web app:** Supabase dashboard → Authentication → URL
    Configuration → **Redirect URLs** → add `https://<your-address>/**`. Keep `oshi://auth/callback`; the phone
-   app still needs it.
+   app still needs it, and add `oshi://auth/reset` if it isn't there (the phone's reset link). Without these,
+   Supabase sends reset links to the Site URL instead.
 8. Open the address and sign in with an account you made in the phone app. You should see your Library.
+9. **Password reset email (recommended):** Supabase dashboard → Authentication → Email Templates →
+   **Reset Password**. Make the link `{{ .RedirectTo }}?token={{ .TokenHash }}`, e.g.
+   `<a href="{{ .RedirectTo }}?token={{ .TokenHash }}">Choose a new password</a>`. The phone app's reset
+   screen needs this shape; the web app works with it or with Supabase's default template.
 
 ## How deploys work
 
@@ -64,4 +71,5 @@ For local work against a local backend, add `http://localhost:3001` to the backe
 |---|---|
 | "NEXT_PUBLIC_… is not set" or a 500 on every page | An env var is missing in Vercel (step 4). Add it, then **Redeploy** |
 | Sign-in works but the Library says "We couldn't load your Library" | `WEB_APP_ORIGINS` on Render doesn't exactly match the web address (step 6), or the backend is asleep on the free plan. Wait 1 minute and click Try again |
+| A reset email asked for on the web opens the phone app or the Supabase Site URL | `WEB_APP_ORIGINS` isn't set on Render (step 6), or `https://<your-address>/**` is missing from Supabase's Redirect URLs (step 7) |
 | "Email or password is incorrect" for an account that works on the phone | `NEXT_PUBLIC_SUPABASE_URL`/`ANON_KEY` point at a different Supabase project than the phone's |

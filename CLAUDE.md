@@ -300,6 +300,14 @@ offline queue.
   `last_opened_at` + `timezone` (at most every 5 min) from signed-in pages only,
   so web use skips a phone reminder due within 2h. `/get-the-app` (the Settings
   QR code's target) is in `proxy.ts`'s `OPEN_PATHS`: no session needed.
+- **Password reset & deleting the account** (#19): `/forgot-password` sends
+  `POST /auth/reset-password` with `app: 'web'`, so the email links to the web's
+  `/reset-password` (also in `OPEN_PATHS`), which takes either link shape
+  (`?token=` or Supabase's `#access_token…`, API contract §2). Sign out goes
+  through `lib/session.ts`: `signOutOfWeb({ everywhere: false })` ends only this
+  browser's session; only account deletion uses `everywhere: true`. Never call
+  `supabase.auth.signOut()` bare: its default signs the phone out too. An account
+  pending deletion gets `AccountRestorePrompt` on Library and Settings.
 - **Live Sync:** `lib/realtime.ts` follows the same rules as the phone's
   `services/realtime.ts` (channel `library-sync:<userId>`, API contract §8).
   It also reloads when the channel rejoins, when the tab becomes visible after
@@ -352,7 +360,9 @@ needed vars from code.
 `SENTRY_DSN`, `PORT`, `APP_ENV`/`NODE_ENV`, `POSTHOG_API_KEY` (optional —
 server-side analytics are a no-op without it), `POSTHOG_HOST` (optional) and
 `WEB_APP_ORIGINS` (comma-separated web app addresses allowed by CORS, matched
-exactly; without it the web app is refused).
+exactly; without it the web app is refused). Optional `WEB_APP_URL`: the web
+app's address for password reset emails; without it the first `WEB_APP_ORIGINS`
+address is used.
 
 **App** (`app/.env`, must be `EXPO_PUBLIC_*` to reach the client):
 `EXPO_PUBLIC_API_BASE_URL`, `EXPO_PUBLIC_SUPABASE_URL`,

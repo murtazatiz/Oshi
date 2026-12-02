@@ -611,3 +611,45 @@
     margin-left: auto;
   }
 }
+
+/* ── Account (#19) ──────────────────────────────────────────────────────── */
+
+.dangerRow {
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--color-border);
+}
+
+.dangerButton {
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 0 var(--space-lg);
+  border: 1px solid var(--color-error);
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--color-error);
+  font: var(--text-button);
+  font-size: 15px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dangerButton:hover:not(:disabled) {
+  background: var(--color-error-surface);
+}
+
+.dangerButton:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.dangerButton:focus-visible {
+  outline: 2px solid var(--color-error);
+  outline-offset: 2px;
+}
+
+@media (max-width: 600px) {
+  .dangerRow {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

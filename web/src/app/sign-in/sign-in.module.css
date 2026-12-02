@@ -92,3 +92,63 @@
   margin-top: var(--space-lg);
   text-align: center;
 }
+
+/* News from another page: a deleted account, a changed password (#19) */
+.notice {
+  font: var(--text-body-small);
+  color: var(--color-text-primary);
+  background: var(--color-sidebar-active);
+  border-radius: var(--radius-sm);
+  padding: var(--space-sm) var(--space-md);
+}
+
+.textLink {
+  align-self: flex-end;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin: calc(-1 * var(--space-md)) 0 calc(-1 * var(--space-sm));
+  font: var(--text-body-small);
+  font-weight: 600;
+  color: var(--color-accent);
+  text-decoration: none;
+}
+
+.textLink:hover {
+  text-decoration: underline;
+}
+
+.centeredLink {
+  align-self: center;
+  margin-top: 0;
+}
+
+.hint {
+  font: var(--text-caption);
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+.input[aria-invalid='true'] {
+  border-color: var(--color-error);
+}
+
+.submit:focus-visible,
+.textLink:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.fieldError {
+  font: var(--text-caption);
+  font-weight: 400;
+  color: var(--color-error);
+}
+
+/* A link that looks like the main button */
+.submit[data-button-link] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}

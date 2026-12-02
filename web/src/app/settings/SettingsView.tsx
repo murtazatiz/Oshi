@@ -4,9 +4,12 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
+import { AccountRestorePrompt } from '@/components/AccountRestorePrompt';
+import { DeleteAccountDialog } from '@/components/DeleteAccountDialog';
 import { useLibraryStore } from '@/lib/libraryStore';
-import { resetPresence, startPresence } from '@/lib/presence';
+import { startPresence } from '@/lib/presence';
 import { startLiveUpdates } from '@/lib/realtime';
+import { signOutOfWeb } from '@/lib/session';
 import { getSupabase } from '@/lib/supabase/client';
 import { PlanSection } from './PlanSection';
 import { PrivacySection } from './PrivacySection';
@@ -25,11 +28,17 @@ export function SettingsView() {
   const { profile, categories, isOnline } = useLibraryStore(
     useShallow((s) => ({ profile: s.profile, categories: s.categories, isOnline: s.isOnline })),
   );
-  const { loadProfile, refreshCategories, reset } = useLibraryStore(
-    useShallow((s) => ({ loadProfile: s.loadProfile, refreshCategories: s.refreshCategories, reset: s.reset })),
+  const { loadProfile, refreshCategories, deleteAccount, restoreAccount } = useLibraryStore(
+    useShallow((s) => ({
+      loadProfile: s.loadProfile,
+      refreshCategories: s.refreshCategories,
+      deleteAccount: s.deleteAccount,
+      restoreAccount: s.restoreAccount,
+    })),
   );
   const [hasLoadFailed, setHasLoadFailed] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
+  const [isDeleteOpen, setIsDeleteOpen] = useState(false);
 
   async function loadAll(): Promise<void> {
     setHasLoadFailed(false);
@@ -58,12 +67,24 @@ export function SettingsView() {
 
   async function handleSignOut(): Promise<void> {
     setIsSigningOut(true);
-    const supabase = getSupabase();
-    await supabase.auth.signOut();
-    void supabase.realtime.disconnect();
-    reset();
-    resetPresence();
+    await signOutOfWeb({ everywhere: false });
     router.replace('/sign-in');
+    router.refresh();
+  }
+
+  /** #19: scheduled for deletion, then signed out on every device. */
+  async function handleDeleteAccount(): Promise<string | null> {
+    const outcome = await deleteAccount();
+    if (outcome.kind === 'failed') return outcome.message;
+    await signOutOfWeb({ everywhere: true });
+    router.replace('/sign-in?notice=deleted');
+    router.refresh();
+    return null;
+  }
+
+  async function handleKeepDeleted(): Promise<void> {
+    await signOutOfWeb({ everywhere: false });
+    router.replace('/sign-in?notice=deleted');
     router.refresh();
   }
 
@@ -114,7 +135,40 @@ export function SettingsView() {
                   {isSigningOut ? 'Signing out…' : 'Sign out'}
                 </button>
               </div>
+              <div className={`${styles.row} ${styles.dangerRow}`}>
+                <div className={styles.rowBody}>
+                  <p className={styles.rowTitle}>Delete account</p>
+                  <p className={styles.rowText}>
+                    Deletes your Saves and Categories after 30 days. Sign in before then to restore them.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className={styles.dangerButton}
+                  onClick={() => setIsDeleteOpen(true)}
+                  disabled={!isOnline || Boolean(profile.account_deleted_at)}
+                >
+                  Delete account…
+                </button>
+              </div>
             </section>
+            {isDeleteOpen && (
+              <DeleteAccountDialog
+                isOnline={isOnline}
+                onConfirm={handleDeleteAccount}
+                onClose={() => setIsDeleteOpen(false)}
+              />
+            )}
+            {profile.account_deleted_at && (
+              <AccountRestorePrompt
+                purgeAfter={profile.purge_after}
+                onRestore={async () => {
+                  const outcome = await restoreAccount();
+                  return outcome.kind === 'failed' ? outcome.message : null;
+                }}
+                onKeepDeleted={handleKeepDeleted}
+              />
+            )}
           </>
         ) : hasLoadFailed ? (
           <div className={styles.loadError} role="alert">

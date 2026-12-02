@@ -313,3 +313,25 @@
     font-size: 26px;
   }
 }
+
+/* Shared with the account dialogs (#19) */
+.confirmList {
+  margin: 0;
+  padding-left: 1.2em;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  font: var(--text-body);
+}
+
+.danger:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Main choice first: on top on a phone, on the right on a wider screen */
+/* Two long choices, one above the other at every width */
+.stackedFooter {
+  flex-direction: column;
+  align-items: stretch;
+}

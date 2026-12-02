@@ -28,13 +28,16 @@ Request: { email, password }
 Response 200: same as signup response.
 Errors: 401 INVALID_CREDENTIALS.
 POST /auth/reset-password
-Request: { email }
-Response 200: { message: 'Reset email sent' }
-Always returns 200 even if email not found (security: don't reveal whether email exists).
+Request: { email, app? }   — app: "phone" (default) or "web".
+Response 200: { message: 'If an account with that email exists, a reset link has been sent.' }
+Always returns 200 even if email not found (security: don't reveal whether email exists). 422 VALIDATION_ERROR for a malformed email.
+Where the email's link goes (added 2026-12-02, #19): oshi://auth/reset (the phone app) unless app is "web"; then <web app>/reset-password, the web app's address being WEB_APP_URL, else the first WEB_APP_ORIGINS address. With neither set, a web request falls back to the phone link (and logs a warning).
+The link's shape depends on the Supabase "Reset password" email template. With the link {{ .RedirectTo }}?token={{ .TokenHash }} it arrives as <redirect>?token=<token_hash>, which both apps send to POST /auth/update-password. With Supabase's default template it arrives as <redirect>#access_token=…&refresh_token=…&type=recovery (or #error_code=otp_expired once used or expired); the web app handles that shape too, by signing the browser in and changing the password through Supabase. The phone app needs the custom template.
 POST /auth/update-password
-Request: { token, new_password }   — token from the oshi://auth/reset?token= deep link.
+Request: { token, new_password }   — token from the ?token= reset link (phone: oshi://auth/reset?token=, web: /reset-password?token=).
 Response 200: { message: 'Password updated successfully. Please sign in with your new password.' }
-Errors: 422 VALIDATION_ERROR when the token is invalid or expired.
+Errors: 400 VALIDATION_ERROR when the token is invalid, used or expired (its message mentions the link); 422 VALIDATION_ERROR when new_password breaks the rules (at least 8 characters, with a number).
+Signing out (added 2026-12-02, #19): the apps sign out through Supabase Auth, not this API. The web app ends only its own session (signOut scope 'local'); deleting the account ends every session (scope 'global'). The phone app uses Supabase's default, 'global'.
 (Added 2026-09-18: this endpoint existed in the flow but was undocumented; the backend previously served the email step at /auth/forgot-password and the token step at /auth/reset-password, contradicting this contract — both now conform.)
 3. Saves Endpoints
 POST /saves
@@ -93,8 +96,11 @@ First social sign-in (added 2026-11-30, ADR-0026): if the caller's Supabase acco
 Account pending deletion (PRD §3.7.5): account_deleted_at and purge_after (ISO timestamps) are present while the account is soft-deleted but still restorable. (Added 2026-11-24.)
 PATCH /users/me also accepts analytics_opt_out (boolean): mirrors the app's analytics toggle so server-side events respect it (added 2026-11-24, ADR-0024). The web app sets it from its Privacy switch (added 2026-12-02, #18).
 PATCH /users/me last_opened_at (ISO 8601) records that the person opened Oshi; the daily reminder is skipped when it falls within the 2 hours before (PRD §3.4.2). The phone sends it when it comes to the foreground. The web app sends it with the browser's timezone when a signed-in page loads, when its tab becomes visible and while it's being used, at most once every 5 minutes; if the zone is refused, it sends last_opened_at alone (added 2026-12-02, #18).
+DELETE /users/me
+Response 200: { message: 'Account deletion initiated. Your data will be permanently removed within 30 days.' }
+Soft-deletes the account (PRD §3.7.5): it stays restorable for 30 days, then the nightly purge removes its Saves, Categories, photo and Supabase Auth account (ADR-0021). 404 NOT_FOUND if deletion is already pending. Both apps then sign out; the web app signs out every session (added 2026-12-02, #19).
 POST /users/me/restore
-Response 200: the user object. Clears deleted_at for an account pending deletion, inside the 30-day window. 404 NOT_FOUND if nothing is pending or the window has passed. (Added 2026-11-24.)
+Response 200: the user object. Clears deleted_at for an account pending deletion, inside the 30-day window. 404 NOT_FOUND if nothing is pending or the window has passed. (Added 2026-11-24.) Both apps offer it when GET /users/me shows account_deleted_at after signing in (web: added 2026-12-02, #19).
 PATCH /notifications/settings
 Request: { reminder_time?, reminder_days?, morning_digest? }   — at least one field. reminder_time is UTC "HH:MM:SS+00"; reminder_days is a non-empty array of "mon"…"sun".
 Response 200: { reminder_time, reminder_days, morning_digest }

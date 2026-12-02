@@ -143,6 +143,14 @@ The web sidebar (`web/src/components/CategorySidebar.tsx`) has **New Category** 
 - **Privacy:** **Share anonymous usage data** sets `analytics_opt_out` on the account (ADR-0024) the moment it's switched, and switches back if that fails. The phone keeps its own per-device switch.
 - **"Opened Oshi" from the web** (`web/src/lib/presence.ts`): Library and Settings send `PATCH /users/me { last_opened_at, timezone }` on load, when the tab becomes visible, and on clicks and key presses, at most once every 5 minutes. So recent web use skips a phone reminder due within 2 hours (§8), and the Morning Digest uses the browser's time zone. If the server refuses the zone name, it is dropped and the time still goes.
 - Offline: a banner shows and nothing can be saved.
+- **Account** (#19): **Sign out** (this browser only, §6) and **Delete account…** (below).
+
+### 3.8 Password reset and account deletion on the web (#19)
+
+- **Forgot password:** the sign-in page links to `/forgot-password`, carrying the typed email. It sends `POST /auth/reset-password { email, app: 'web' }` and always answers "If <email> has an Oshi account, we've sent it a link…", whether or not the account exists. With `app: 'web'` the server points the email's link at the web app's `/reset-password` (`WEB_APP_URL`, else the first `WEB_APP_ORIGINS` address); the phone app sends no `app`, and its link opens the phone app as before.
+- **Choosing a new password** (`/reset-password`, open with or without a session): the same rule as signing up (at least 8 characters, with a number), typed twice. The page takes either shape of link (API contract §2): `?token=` goes to `POST /auth/update-password` and then asks the person to sign in; `#access_token=…&type=recovery` signs this browser in and changes the password through Supabase, then offers the Library. The tokens are taken out of the address at once. An expired, used or missing link says so and offers **Send a new link**. The new password works in both apps.
+- **Delete account** (Settings → Account): a dialog says what happens (signed out here and on the phone; Saves and Categories kept for 30 days, then deleted; signing in within 30 days in either app restores everything) and needs **DELETE** typed. Then `DELETE /users/me`, sign-out on every device, and the sign-in page shows the 30-day notice.
+- **Restore:** signing in to an account pending deletion shows a **Welcome back** prompt over the Library or Settings (the phone shows the same, §6), with the purge date. It can't be dismissed: **Restore my account** (`POST /users/me/restore`, then the Library reloads) or **Keep it deleted and sign out** (this browser only).
 
 ## 4. Realtime
 
@@ -170,6 +178,7 @@ Subscribed while HomeScreen is mounted and a user session exists; idempotent res
 - Rate limits: global limiter + tighter per-route (e.g. 60/min/user on POST /saves). RevenueCat webhook authenticates via the `REVENUECAT_WEBHOOK_AUTH_HEADER` shared secret.
 - RLS is enabled on every Supabase table.
 - Every sign-in path (email, Apple, Google OAuth, session restore) loads the profile through one `authStore.fetchProfile()`. Token refreshes keep the loaded profile for the same account; they used to reset the plan to `'trial'` (FIX-20261124-03).
+- **Signing out:** the web's **Sign out**, and its sign-out after a failed token refresh, end only that browser's session (Supabase `signOut({ scope: 'local' })`), so the phone stays signed in. Deleting the account signs out every device (`scope: 'global'`). The phone's sign-out still uses Supabase's default, `global`, which also signs the web app out.
 - **Account restore (PRD §3.7.5):** if the signed-in account is pending deletion (`/users/me` → `account_deleted_at`), a root-level prompt offers "Restore my account" (`POST /users/me/restore`) or "Keep it deleted and sign out". After 30 days the purge removes the account.
 
 ## 7. Navigation gate & deep links
@@ -233,3 +242,4 @@ Root gate: `Main` renders only when `session !== null` **AND** `onboardingStore.
 | 1.9 | 2026-12-02 | Search, filters, sort and view on the web (§3.5, #16). |
 | 2.0 | 2026-12-02 | Managing Categories on the web (§3.6, #17). |
 | 2.1 | 2026-12-02 | Settings on the web, and the web reporting "opened Oshi" (§3.7, §8, #18). |
+| 2.2 | 2026-12-02 | Password reset, account deletion and restore on the web; sign-out scope (§3.8, §6, #19). |

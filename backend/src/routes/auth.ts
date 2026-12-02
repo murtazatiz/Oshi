@@ -4,9 +4,8 @@
  *   POST /auth/signup          — create account, seed categories, return session
  *   POST /auth/signin          — email/password sign-in, return session
  *   POST /auth/signout         — invalidate session (requires auth)
- *   POST /auth/reset-password — send password reset email
+ *   POST /auth/reset-password  — send password reset email (phone or web link)
  *   POST /auth/update-password — set new password with reset token
- *   POST /auth/reset-password  — update password with OTP token
  */
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { z } from 'zod';
@@ -39,7 +38,29 @@ const SigninSchema = z.object({
 
 const ForgotPasswordSchema = z.object({
   email: z.string().email(),
+  /** Which app asked (#19). 'web' links to the web app's reset page; anything else to the phone app. */
+  app: z.enum(['phone', 'web']).optional(),
 });
+
+/** Where the phone app opens a reset link (PRD §4). */
+const PHONE_RESET_URL = 'oshi://auth/reset';
+
+/**
+ * The web app's reset page (#19): WEB_APP_URL, or else the first address in
+ * WEB_APP_ORIGINS (the CORS list the web app already needs), plus
+ * /reset-password. Supabase only sends people to addresses in its Redirect
+ * URLs list, which docs/DEPLOY_VERCEL.md step 7 covers. Null when neither is set.
+ */
+function webResetUrl(): string | null {
+  const base = (process.env['WEB_APP_URL'] ?? process.env['WEB_APP_ORIGINS']?.split(',')[0] ?? '').trim();
+  if (!base) return null;
+  try {
+    const url = new URL('/reset-password', base);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
 
 const ResetPasswordSchema = z.object({
   /** OTP token from the password reset email deep link */
@@ -265,14 +286,20 @@ router.post(
       return;
     }
 
-    const { email } = parsed.data;
+    const { email, app } = parsed.data;
+
+    // A reset asked for on the web opens the web app's reset page; one from
+    // the phone (which sends no `app`) keeps opening the phone app.
+    let redirectTo = PHONE_RESET_URL;
+    if (app === 'web') {
+      const webUrl = webResetUrl();
+      if (webUrl) redirectTo = webUrl;
+      else console.warn('[auth] reset-password: no WEB_APP_URL or WEB_APP_ORIGINS; sending the phone link');
+    }
 
     try {
       // Supabase sends a reset email with a link that includes an OTP token.
-      // The deep link redirectTo is the oshi://auth/reset URL (PRD §4).
-      await supabaseAdmin.auth.resetPasswordForEmail(email, {
-        redirectTo: 'oshi://auth/reset',
-      });
+      await supabaseAdmin.auth.resetPasswordForEmail(email, { redirectTo });
     } catch {
       // Swallow errors — never reveal whether the email exists
     }

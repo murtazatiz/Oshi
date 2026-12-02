@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import analytics from '@/lib/analytics';
 import { formatEstimatedTime, formatLongDate, hostnameOf } from '@/lib/format';
 import { getPlatformMeta } from '@/lib/platforms';
 import type { Category, Save, SaveStatus } from '@/lib/types';
@@ -224,7 +225,13 @@ export function SavePanel({
             </ul>
           )}
 
-          <a className={styles.openOriginal} href={save.url} target="_blank" rel="noopener noreferrer">
+          <a
+            className={styles.openOriginal}
+            href={save.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => analytics.saveLinkOpened(save.id, save.platform)}
+          >
             Open original <span aria-hidden="true">↗</span>
           </a>
 

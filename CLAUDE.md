@@ -316,8 +316,17 @@ offline queue.
 - **Look:** `theme/tokens.css` is the only place colours/type/spacing live (a
   stand-in copied from the phone; a full UI overhaul is planned). Components
   use CSS Modules and only these variables.
+- **Usage & errors** (#21, ADR-0031): `src/instrumentation-client.ts` starts
+  `lib/monitoring.ts`, which keeps `lib/analytics.ts` (PostHog) and
+  `lib/errorReporting.ts` (`@sentry/browser`) following the store's profile.
+  Track through the typed helpers on `analytics` (the phone's event names),
+  never PostHog directly, and never put emails, names, links or note text in
+  an event. Events wait until the profile says analytics are allowed; with
+  `analytics_opt_out` PostHog isn't even loaded. Broken pages land on
+  `app/error.tsx`, which reports them.
 - **Security headers / CSP** in `next.config.ts`: when a ticket adds a service
-  (Sentry, PostHog, RevenueCat), add its hosts to `connect-src` there.
+  (RevenueCat next), add its hosts to `connect-src` there. Sentry and PostHog
+  hosts are added only when their env vars are set.
 - Types for API responses live in `lib/types.ts`, written from
   `API_CONTRACT.md`; platform badges in `lib/platforms.ts` mirror the phone's.
 
@@ -374,7 +383,9 @@ address is used.
 `web/.env.example`): `NEXT_PUBLIC_API_BASE_URL`, `NEXT_PUBLIC_SUPABASE_URL`,
 `NEXT_PUBLIC_SUPABASE_ANON_KEY` — the same values the phone app uses.
 Optional: `NEXT_PUBLIC_APP_STORE_URL`, `NEXT_PUBLIC_PLAY_STORE_URL` (the phone
-app's store pages; until set, Settings and `/get-the-app` say "coming soon").
+app's store pages; until set, Settings and `/get-the-app` say "coming soon"),
+`NEXT_PUBLIC_SENTRY_DSN`, `NEXT_PUBLIC_POSTHOG_API_KEY` and
+`NEXT_PUBLIC_POSTHOG_HOST` (EU projects only); each service is off until set.
 
 ## External services
 Supabase (Postgres + Auth + Storage + Realtime), Redis (BullMQ), OpenAI

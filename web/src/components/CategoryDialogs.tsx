@@ -9,6 +9,7 @@ import {
   nameProblem,
   pickEmoji,
 } from '@/lib/categoryRules';
+import analytics from '@/lib/analytics';
 import type { CategoryOutcome } from '@/lib/libraryStore';
 import { FREE_CUSTOM_CATEGORY_LIMIT } from '@/lib/limits';
 import type { Category } from '@/lib/types';
@@ -235,6 +236,13 @@ function LimitBody({
     serverMessage && customCount < FREE_CUSTOM_CATEGORY_LIMIT
       ? serverMessage
       : `You have ${customCount} custom Categories, and the Free plan allows ${FREE_CUSTOM_CATEGORY_LIMIT}. The Categories Oshi started you with don't count.`;
+  // The web's paywall for Categories, for now (#21). Once per showing.
+  const hasReported = useRef(false);
+  useEffect(() => {
+    if (hasReported.current) return;
+    hasReported.current = true;
+    analytics.paywallViewed('category_limit');
+  }, []);
   return (
     <>
       <div className={styles.body}>

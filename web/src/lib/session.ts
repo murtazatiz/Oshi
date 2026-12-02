@@ -1,5 +1,6 @@
 'use client';
 
+import analytics from './analytics';
 import { getSupabase } from './supabase/client';
 import { useLibraryStore } from './libraryStore';
 import { resetPresence } from './presence';
@@ -13,6 +14,8 @@ import { resetPresence } from './presence';
  */
 export async function signOutOfWeb({ everywhere }: { everywhere: boolean }): Promise<void> {
   const supabase = getSupabase();
+  // Before the reset below, which forgets the account (and analytics with it).
+  analytics.accountSignedOut();
   try {
     await supabase.auth.signOut({ scope: everywhere ? 'global' : 'local' });
   } finally {

@@ -152,6 +152,13 @@ The web sidebar (`web/src/components/CategorySidebar.tsx`) has **New Category** 
 - **Delete account** (Settings → Account): a dialog says what happens (signed out here and on the phone; Saves and Categories kept for 30 days, then deleted; signing in within 30 days in either app restores everything) and needs **DELETE** typed. Then `DELETE /users/me`, sign-out on every device, and the sign-in page shows the 30-day notice.
 - **Restore:** signing in to an account pending deletion shows a **Welcome back** prompt over the Library or Settings (the phone shows the same, §6), with the purge date. It can't be dismissed: **Restore my account** (`POST /users/me/restore`, then the Library reloads) or **Keep it deleted and sign out** (this browser only).
 
+### 3.9 Usage and error tracking on the web (#21, ADR-0031)
+
+Started in `web/src/instrumentation-client.ts`; both follow the signed-in account through the Library store's profile (`lib/monitoring.ts`), and both do nothing without their keys.
+- **Usage (PostHog, `lib/analytics.ts`):** the phone's event names for what the web does: sign in and out, Library viewed, search (once it settles, with its length and result count), sort, view, Category picked, Save opened, created, duplicate, Done/Skipped/Unread, moved, note, deleted, undo, retry, Open original, the Free limits (`paywall_viewed` with `save_limit` or `category_limit`, `save_limit_reached`), Category and Settings changes, and account deletion and restore. Every event carries `source: 'web'` and the account id, never an email, name, link or note text. Addresses lose their query and fragment. Nothing is captured automatically.
+- **The account's choice decides:** events wait in memory until the profile loads (signed-out pages send nothing). With `analytics_opt_out` on, they're dropped and PostHog's code is never downloaded; switching it off in Settings stops events at once, and switching on resumes them. Signing out resets PostHog.
+- **Errors (Sentry, `lib/errorReporting.ts`):** uncaught errors and broken pages, tagged `app: web` with the environment and release (the commit). The account id is the only thing about the person: no cookies (the session lives in one), headers, bodies or query strings, and no click breadcrumbs. Reported whatever the analytics choice, as on the phone. A broken page shows "Something went wrong" with **Try again** and **Go to your Library** (`app/error.tsx`; `app/global-error.tsx` if the whole layout fails).
+
 ## 4. Realtime
 
 `services/realtime.ts` (ADR-0013) owns one app-global channel, `library-sync:<userId>`, with `postgres_changes` on `saves` and `categories` (insert, update, delete; inserts and updates filtered to the person's `user_id`, deletes unfiltered because Supabase can't filter them). Each event becomes one savesStore call, which re-derives the visible list once (ADR-0012):
@@ -243,3 +250,4 @@ Root gate: `Main` renders only when `session !== null` **AND** `onboardingStore.
 | 2.0 | 2026-12-02 | Managing Categories on the web (§3.6, #17). |
 | 2.1 | 2026-12-02 | Settings on the web, and the web reporting "opened Oshi" (§3.7, §8, #18). |
 | 2.2 | 2026-12-02 | Password reset, account deletion and restore on the web; sign-out scope (§3.8, §6, #19). |
+| 2.3 | 2026-12-02 | Usage and error tracking on the web (§3.9, #21, ADR-0031). |

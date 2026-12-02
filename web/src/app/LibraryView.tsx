@@ -14,6 +14,7 @@ import { SaveCard } from '@/components/SaveCard';
 import { SavePanel } from '@/components/SavePanel';
 import { Toast } from '@/components/Toast';
 import type { ImportSummary } from '@/lib/addLinks';
+import analytics from '@/lib/analytics';
 import { categoriesLeft, DEFAULT_CATEGORY_EMOJI } from '@/lib/categoryRules';
 import { hasActiveFilters } from '@/lib/libraryFilter';
 import { hasProFeatures, selectVisibleSaves, useLibraryStore } from '@/lib/libraryStore';
@@ -149,6 +150,14 @@ export function LibraryView() {
     if (allSaves.some((s) => s.id === id)) selectSave(id);
     else writeSaveParam(null);
   }, [loadState, allSaves, selectSave]);
+
+  // library_viewed once per visit, when the first load lands (#21).
+  const hasReportedView = useRef(false);
+  useEffect(() => {
+    if (loadState !== 'ready' || hasReportedView.current) return;
+    hasReportedView.current = true;
+    analytics.libraryViewed(allSaves.length);
+  }, [loadState, allSaves.length]);
 
   // Keep the address in step with the panel (replace, so Back leaves the Library).
   useEffect(() => {

@@ -30,6 +30,16 @@ project as the phone app. Setup takes about 10 minutes.
    (each store page's `https://` address) and redeploy. Settings then shows the store links, and its QR code sends
    a phone straight to its store. Until then both say "Coming soon".
 
+   **Optional, error reports and usage analytics** (each stays off until set; redeploy after adding):
+
+   | Name | Where to find the value |
+   |---|---|
+   | `NEXT_PUBLIC_SENTRY_DSN` | Sentry → **Create Project** → platform **Browser JavaScript**, name it e.g. `oshi-web` → copy the **DSN** (Project Settings → Client Keys). A separate project from the phone's keeps web errors apart; the phone's DSN also works |
+   | `NEXT_PUBLIC_POSTHOG_API_KEY` | PostHog → Project Settings → **Project API key**: the same value as the phone's `EXPO_PUBLIC_POSTHOG_API_KEY`, so phone, web and server events land on the same people |
+   | `NEXT_PUBLIC_POSTHOG_HOST` | Only if your PostHog project is in the EU: `https://eu.i.posthog.com` |
+
+   Web events are tagged `source: web` and web errors `app: web`. Accounts that switched analytics off send nothing.
+
 5. Click **Deploy**. After a minute or two Vercel shows the address, e.g. `https://oshi-web.vercel.app`.
    Copy it (no trailing slash).
 6. **Let the backend accept the web app:** Render dashboard → `oshi-backend` → **Environment** → add

@@ -38,5 +38,6 @@
 | [0028](0028-pro-sold-on-web-via-revenuecat-web-billing.md) | Pro is sold on the web through RevenueCat Web Billing | Accepted | 2026-12-01 |
 | [0029](0029-streak-counts-days-a-save-is-opened-in-either-app.md) | A streak counts days in a row on which a save is opened, in either app | Accepted | 2026-12-01 |
 | [0030](0030-web-session-in-supabase-ssr-cookies-with-csp.md) | The web session lives in Supabase's SSR cookies, guarded by a Content Security Policy | Accepted (pending owner confirmation) | 2026-12-02 |
+| [0031](0031-web-tracking-waits-for-the-account-choice.md) | Web analytics wait for the account's choice; errors use Sentry's plain browser SDK | Accepted | 2026-12-02 |
 
-**Doc version:** 1.1 · **Created:** 2026-09-18 17:34 UTC · **Last updated:** 2026-12-01 (ADR-0027 to ADR-0030)
+**Doc version:** 1.1 · **Created:** 2026-09-18 17:34 UTC · **Last updated:** 2026-12-02 (ADR-0031)

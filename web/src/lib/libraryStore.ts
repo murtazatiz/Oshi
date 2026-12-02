@@ -24,6 +24,7 @@
  */
 import { create } from 'zustand';
 import type { AddOutcome } from './addLinks';
+import analytics from './analytics';
 import { api, ApiError } from './api';
 import { isOtherCategory } from './categoryRules';
 import {
@@ -35,6 +36,8 @@ import {
   writeSortPreference,
   writeViewPreference,
 } from './libraryFilter';
+import { FREE_MONTHLY_SAVE_LIMIT } from './limits';
+import { parseLocalTime, utcTimetzToLocal } from './reminderTime';
 import type {
   Category,
   ListCategoriesResponse,
@@ -201,6 +204,9 @@ let loadsInFlight = 0;
 /** Only the newest load's result is used, so an older one (a previous sort) can't land last. */
 let latestLoad = 0;
 let toastCounter = 0;
+/** library_search_performed waits for typing to settle (#21). */
+let searchTimer: ReturnType<typeof setTimeout> | null = null;
+const SEARCH_SETTLE_MS = 1200;
 
 /** The last deleted Save, where it was, and its DELETE request (undo waits for it). */
 let lastDeleted: { save: Save; index: number; request: Promise<boolean> } | null = null;
@@ -379,11 +385,25 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
     },
 
     setActiveCategory(id) {
+      if (id !== get().activeCategoryId) {
+        const name = id ? get().categories.find((c) => c.id === id)?.name : 'All saves';
+        if (name) analytics.libraryCategoryTabChanged(name);
+      }
       set({ activeCategoryId: id, searchQuery: '' });
     },
 
     setSearchQuery(searchQuery) {
       set({ searchQuery });
+      // Once per settled search, not per key (TC-ANL-01).
+      if (searchTimer) clearTimeout(searchTimer);
+      searchTimer = null;
+      if (searchQuery.trim() === '') return;
+      searchTimer = setTimeout(() => {
+        searchTimer = null;
+        const s = get();
+        if (s.searchQuery !== searchQuery) return;
+        analytics.librarySearchPerformed(searchQuery.trim().length, selectVisibleSaves(s).length);
+      }, SEARCH_SETTLE_MS);
     },
 
     setPlatformFilter(platformFilter) {
@@ -402,10 +422,12 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
       if (sort === get().sort) return;
       set({ sort });
       writeSortPreference(sort);
+      analytics.librarySortChanged(sort);
       await get().load();
     },
 
     setViewMode(viewMode) {
+      if (viewMode !== get().viewMode) analytics.libraryViewModeToggled(viewMode);
       set({ viewMode });
       writeViewPreference(viewMode);
     },
@@ -418,7 +440,16 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
       const previous = get().selectedSaveId;
       set({ selectedSaveId: id });
       // One 'opened' signal per opening, not per render (#14).
-      if (id && id !== previous) void get().markOpened(id);
+      if (!id || id === previous) return;
+      void get().markOpened(id);
+      const save = get().allSaves.find((sv) => sv.id === id);
+      if (save) {
+        analytics.saveOpened({
+          save_id: id,
+          platform: save.platform,
+          ...(save.content_type ? { content_type: save.content_type } : {}),
+        });
+      }
     },
 
     setOnline(isOnline) {
@@ -433,7 +464,11 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
         });
         const { duplicate, ...save } = res;
         get().upsertSave(save);
-        if (duplicate) return { kind: 'duplicate', saveId: save.id };
+        if (duplicate) {
+          analytics.saveDuplicateDetected(save.platform);
+          return { kind: 'duplicate', saveId: save.id };
+        }
+        analytics.saveCreated(save.platform);
         // Counted towards the month here too, so "saves left" stays right (PRD §8.1).
         const profile = get().profile;
         if (profile) set({ profile: { ...profile, items_saved_this_month: profile.items_saved_this_month + 1 } });
@@ -441,6 +476,9 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
       } catch (err) {
         if (err instanceof ApiError) {
           if (err.code === 'SAVE_LIMIT_REACHED' || err.code === 'CATEGORY_LIMIT_REACHED') {
+            // The web's paywall, for now: the limit message pointing to Pro.
+            if (err.code === 'SAVE_LIMIT_REACHED') analytics.saveLimitReached(FREE_MONTHLY_SAVE_LIMIT);
+            analytics.paywallViewed(err.code === 'SAVE_LIMIT_REACHED' ? 'save_limit' : 'category_limit');
             return { kind: 'limit', code: err.code, message: err.message };
           }
           if (err.code === 'RATE_LIMITED') return { kind: 'rate-limited' };
@@ -466,6 +504,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
         "Couldn't update this Save.",
       );
       if (!isSaved) return;
+      analytics.saveStatusChanged(id, status);
       void get().refreshCategories();
       // Done and skipped feed smart sort, as on the phone (API contract §7).
       if (status !== 'unread') {
@@ -484,18 +523,22 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
         () => api(`/saves/${id}`, { method: 'PATCH', body: { category_id: categoryId } }),
         `Couldn't move it to ${category.name}.`,
       );
-      if (isSaved) void get().refreshCategories();
+      if (!isSaved) return;
+      analytics.saveCategoryChanged(id, category.name);
+      void get().refreshCategories();
     },
 
     async saveNote(id, note) {
       const userNote = note.trim() === '' ? null : note;
       // The panel keeps the typed text and says so itself, so no toast here.
-      return optimistic(
+      const isSaved = await optimistic(
         id,
         { user_note: userNote },
         () => api(`/saves/${id}`, { method: 'PATCH', body: { user_note: userNote } }),
         null,
       );
+      if (isSaved && userNote) analytics.saveNoteAdded(id);
+      return isSaved;
     },
 
     async deleteSave(id) {
@@ -520,7 +563,9 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
         },
       );
       lastDeleted = { save, index, request };
-      if (await request) void get().refreshCategories();
+      if (!(await request)) return;
+      analytics.saveDeleted(id);
+      void get().refreshCategories();
     },
 
     async undoDelete() {
@@ -544,6 +589,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
             entry.index,
           ),
         }));
+        analytics.undoActionUsed('delete');
         void get().refreshCategories();
       } catch (err) {
         applyLive((s) => ({ allSaves: s.allSaves.filter((sv) => sv.id !== id) }));
@@ -554,12 +600,13 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
     },
 
     async retrySave(id) {
-      await optimistic(
+      const isSent = await optimistic(
         id,
         { processing_status: 'pending' },
         () => api(`/saves/${id}/retry`, { method: 'POST' }),
         "Couldn't retry this link.",
       );
+      if (isSent) analytics.saveRetried(id);
     },
 
     async markOpened(id) {
@@ -588,6 +635,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
           s.categories.some((c) => c.id === created.id) ? {} : { categories: [...s.categories, created] },
         );
         void get().refreshCategories();
+        analytics.settingsCategoryCreated();
         return { kind: 'done', category: created };
       } catch (err) {
         return categoryFailure(err, "Couldn't create the Category.");
@@ -599,6 +647,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
       try {
         const updated = await api<Category>(`/categories/${id}`, { method: 'PATCH', body });
         get().applyCategoryChange({ id, name: updated.name, emoji: updated.emoji });
+        if (changes.name !== undefined) analytics.settingsCategoryRenamed();
         return { kind: 'done', category: updated };
       } catch (err) {
         return categoryFailure(err, "Couldn't save the changes.");
@@ -628,6 +677,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
 
       try {
         await api(`/categories/${id}`, { method: 'DELETE' });
+        analytics.settingsCategoryDeleted();
       } catch (err) {
         // Already gone (deleted on another device): nothing to put back.
         if (!(err instanceof ApiError && err.code === 'NOT_FOUND')) {
@@ -679,6 +729,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
         await Promise.all(
           [...orders].map(([cid, order]) => api(`/categories/${cid}`, { method: 'PATCH', body: { sort_order: order } })),
         );
+        analytics.settingsCategoryReordered();
       } catch (err) {
         applyLive((s) => ({ categories: withSortOrders(s.categories, previous) }));
         set({ toast: errorToast(failure(err, `Couldn't move ${moved.name}.`)) });
@@ -691,6 +742,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
       try {
         const updated = await api<Partial<Profile>>('/users/me', { method: 'PATCH', body: { display_name: name.trim() } });
         set((s) => (s.profile ? { profile: { ...s.profile, ...updated } } : {}));
+        analytics.settingsDisplayNameChanged();
         return { kind: 'done' };
       } catch (err) {
         return settingsFailure(err, "Couldn't save your name.");
@@ -702,6 +754,8 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
       set((s) => (s.profile ? { profile: { ...s.profile, analytics_opt_out: isOptedOut } } : {}));
       try {
         await api('/users/me', { method: 'PATCH', body: { analytics_opt_out: isOptedOut } });
+        // Switching off sends nothing: the switch itself stops events (lib/analytics.ts).
+        if (!isOptedOut) analytics.settingsAnalyticsOptedIn();
         return { kind: 'done' };
       } catch (err) {
         set((s) => (s.profile ? { profile: { ...s.profile, analytics_opt_out: before } } : {}));
@@ -715,6 +769,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
       try {
         const { avatar_url } = await api<{ avatar_url: string }>('/users/avatar', { method: 'POST', body: form });
         set((s) => (s.profile ? { profile: { ...s.profile, avatar_url } } : {}));
+        analytics.settingsAvatarUploaded();
         return { kind: 'done' };
       } catch (err) {
         if (err instanceof ApiError && err.code === 'VALIDATION_ERROR') {
@@ -728,6 +783,8 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
       try {
         const saved = await api<ReminderSettingsResponse>('/notifications/settings', { method: 'PATCH', body: changes });
         set((s) => (s.profile ? { profile: { ...s.profile, ...saved } } : {}));
+        const local = parseLocalTime(utcTimetzToLocal(saved.reminder_time));
+        if (local) analytics.settingsReminderSaved(local.hour, saved.reminder_days.length);
         return { kind: 'done' };
       } catch (err) {
         return settingsFailure(err, "Couldn't save your reminders.", 'The Morning Digest comes with Oshi Pro.');
@@ -754,6 +811,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
     async deleteAccount() {
       try {
         await api('/users/me', { method: 'DELETE' });
+        analytics.accountDeletionConfirmed();
         return { kind: 'done' };
       } catch (err) {
         // Already waiting to be deleted (another device got there first): the same outcome.
@@ -771,6 +829,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
           return { profile: { ...rest, ...restored } };
         });
         void get().load();
+        analytics.accountRestored();
         return { kind: 'done' };
       } catch (err) {
         if (err instanceof ApiError && err.code === 'NOT_FOUND') {
@@ -810,6 +869,8 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
     },
 
     reset() {
+      if (searchTimer) clearTimeout(searchTimer);
+      searchTimer = null;
       changesDuringLoad = [];
       lastDeleted = null;
       undoingIds.clear();

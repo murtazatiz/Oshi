@@ -3,7 +3,7 @@
 > The regression catalogue. **Before merging any feature, run the sections it touches; before any release, run every P0.**
 > When you add a feature, add its cases here in the same PR — a feature without cases is untested by definition.
 >
-> **Doc version:** 1.0 · **Created:** 2026-09-18 17:33 UTC · **Last updated:** 2026-12-02 (password reset and account restore on the web, #19) · **App/Backend:** 1.0.0
+> **Doc version:** 1.0 · **Created:** 2026-09-18 17:33 UTC · **Last updated:** 2026-12-02 (usage and error tracking on the web, #21) · **App/Backend:** 1.0.0
 
 ## How to run
 
@@ -213,6 +213,9 @@ Status legend for cases themselves: *Active* unless marked **Retired** (IDs are 
 |----|---|------|------|-------|----------|
 | TC-ANL-02 | P2 | e2e | Server events and opt-out | With `POSTHOG_API_KEY` set: send a RevenueCat sandbox INITIAL_PURCHASE and CANCELLATION webhook; let a save finish AI processing; receive a reminder push. Then turn Analytics off in Settings and repeat | Before opt-out: `subscription_purchased` (from_trial false), `subscription_cancelled`, `save_ai_processed`, `notification_sent` appear on that user with `source: server` and `environment: SANDBOX`. After opt-out: `users.analytics_opt_out` is true and none of them are sent. Without `POSTHOG_API_KEY` the backend runs normally and sends nothing |
 | TC-ANL-01 | P2 | app | Plan events fire | With PostHog's live events view open: sign in, switch a tab, search, change sort and view, swipe, multi-select + bulk action, undo, save a URL (new and duplicate), change a category, add a note, hit the save limit | Each action emits its plan event once (e.g. `library_search_performed` once per settled query, not per keystroke). `save_duplicate_detected` carries `platform` and **no URL**. Nothing fires for a user who opted out in Settings |
+| TC-ANL-03 | P1 | e2e | Web events reach PostHog, tagged web, with nothing personal (#21) | Web app with `NEXT_PUBLIC_POSTHOG_API_KEY` set, PostHog's live events view open. Visit `/forgot-password?email=you@…` signed out. Sign in, open a Save, click Open original, add a link (new, then the same again), search "pasta", change sort and view, mark a Save Done, then hit the save limit on a Free account | Nothing at all while signed out. Then, on the account's id (the same person as its phone and server events): `account_signed_in` (method email), `library_viewed`, `save_opened` and `save_link_opened` (the Save's platform), `save_created` (`source_app: web`), `save_duplicate_detected`, one `library_search_performed` (query_length 5, not per key), `library_sort_changed`, `library_view_mode_toggled`, `save_marked_done`, `paywall_viewed` (trigger `save_limit`) and `save_limit_reached` (20). Every event has `source: web`. No email, name, link or note text in any event, and addresses have no query. No PostHog cookie; no requests for PostHog scripts or flags |
+| TC-ANL-04 | P1 | e2e | The account's opt-out silences the web (#21) | Signed in on the web: Settings → switch off "Share anonymous usage data"; use the Library, reload. Switch it on again. Then switch it off on the phone, and sign in on the web in a fresh browser | Switching off sends nothing more, before and after the reload. Switching on sends `settings_analytics_opted_in`, and events flow again. The fresh browser makes no request to PostHog, downloads none of its code and stores nothing (no `ph_` keys). Errors still reach Sentry |
+| TC-ANL-05 | P1 | e2e | Web errors reach Sentry, tagged web (#21) | Web app with `NEXT_PUBLIC_SENTRY_DSN` set, signed in. In the browser console run `setTimeout(() => { throw new Error('Sentry test from the web app') })`. Then make a page break (on staging, e.g. a Save whose title isn't text) | The error shows in Sentry with tag `app: web`, the environment (`production` or `preview`) and the release (commit), and the user is only the account id. No cookies, headers, request bodies or query strings in it. A broken page shows "Something went wrong" with **Try again** and **Go to your Library**, and is reported with tag `boundary: page` |
 
 ## 18 · Web app
 
@@ -298,11 +301,11 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 | Deep links 14 | 1 | J4, J12 |
 | Appearance 15 | 2 | all |
 | Data retention 16 | 2 | J12 |
-| Analytics 17 | 2 | — |
+| Analytics 17 | 5 | — |
 | Web app 18 | 40 | — |
 | Sync 19 | 9 | — |
 
-**Total: 146 cases (P0: 57 · P1: 79 · P2: 10 — plus the P0 gate, so 58 P0 rows in all).**
+**Total: 149 cases (P0: 57 · P1: 82 · P2: 10 — plus the P0 gate, so 58 P0 rows in all).**
 
 > Paywall wiring landed 2026-11-23 (FIX-20261123-01); TC-SUB-01 is no longer known-blocked.
 >
@@ -314,6 +317,7 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 |-------------|------------|--------|
 | 1.0 | 2026-09-18 17:33 | Initial catalogue: 64 cases across 15 areas. |
 | 1.1 | 2026-09-18 18:30 | +4 regression cases for the wave-2 fixes (AUTH-07, LIB-09, SORT-05, CAT-05); AUTH-01/03, ACT-03, NOTIF-03 sharpened; paywall known-blocked note. |
+| 2.5 | 2026-12-02 | ANL-03…05: usage events, the account's opt-out and error reports on the web (#21). |
 | 2.4 | 2026-12-02 | WEB-37…40: password reset, account deletion and restore, and sign-out scope on the web (#19); AUTH-03 checks the phone's link still opens the phone app. |
 | 2.3 | 2026-12-02 | WEB-31…36: settings on the web and "opened Oshi" from the web (#18); WEB-02's header check updated. |
 | 2.2 | 2026-12-02 | WEB-27…30: managing Categories on the web (#17). |

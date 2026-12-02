@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { AccountRestorePrompt } from '@/components/AccountRestorePrompt';
 import { DeleteAccountDialog } from '@/components/DeleteAccountDialog';
+import analytics from '@/lib/analytics';
 import { useLibraryStore } from '@/lib/libraryStore';
 import { startPresence } from '@/lib/presence';
 import { startLiveUpdates } from '@/lib/realtime';
@@ -145,7 +146,10 @@ export function SettingsView() {
                 <button
                   type="button"
                   className={styles.dangerButton}
-                  onClick={() => setIsDeleteOpen(true)}
+                  onClick={() => {
+                    analytics.accountDeletionStarted();
+                    setIsDeleteOpen(true);
+                  }}
                   disabled={!isOnline || Boolean(profile.account_deleted_at)}
                 >
                   Delete account…

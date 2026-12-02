@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
+import analytics from '@/lib/analytics';
 import { safeNextPath } from '@/lib/safeRedirect';
 import { getSupabase } from '@/lib/supabase/client';
 import styles from './sign-in.module.css';
@@ -53,6 +54,7 @@ export function SignInForm() {
       return;
     }
 
+    analytics.accountSignedIn();
     router.replace(safeNextPath(searchParams.get('next')));
     router.refresh();
   }

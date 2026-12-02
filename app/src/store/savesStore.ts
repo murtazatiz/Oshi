@@ -145,6 +145,38 @@ function withDerivedSaves(
   };
 }
 
+/** The slices the Category helpers below read. */
+type CategorySlices = FilterState & { categories: CategoryData[]; allSaves: SaveData[] };
+
+/** Rename a Category in its tab and on every card that shows it. */
+function withCategoryRenamed(
+  s: CategorySlices,
+  change: Pick<CategoryData, 'id' | 'name' | 'emoji'>,
+): { categories: CategoryData[]; allSaves: SaveData[]; saves: SaveData[] } {
+  const { id, name, emoji } = change;
+  return {
+    categories: s.categories.map((c) => (c.id === id ? { ...c, name, emoji } : c)),
+    ...withDerivedSaves(
+      s,
+      s.allSaves.map((sv) => (sv.category?.id === id ? { ...sv, category: { id, name } } : sv)),
+    ),
+  };
+}
+
+/** Drop a Category's tab, and go back to "All" if it was the open one. */
+function withCategoryRemoved(
+  s: CategorySlices,
+  id: string,
+): { categories: CategoryData[] } & Partial<FilterState & { allSaves: SaveData[]; saves: SaveData[] }> {
+  const categories = s.categories.filter((c) => c.id !== id);
+  if (s.activeCategoryId !== id) return { categories };
+  return {
+    categories,
+    activeCategoryId: null,
+    ...withDerivedSaves(s, s.allSaves, { activeCategoryId: null }),
+  };
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // State & actions
 // ─────────────────────────────────────────────────────────────────────────────
@@ -228,8 +260,18 @@ interface SavesActions {
   bulkDelete: () => Promise<void>;
   bulkMoveCategory: (categoryId: string) => Promise<void>;
 
-  // Realtime — updates save in allSaves and re-derives saves
+  /** Merge a partial change into one Save already in allSaves (local edits) */
   updateSave: (updatedSave: Partial<SaveData> & { id: string }) => void;
+
+  // Realtime (services/realtime.ts) — changes made on another device or by the server
+  /** Merge a whole Save into allSaves (or add it on top when new) and re-derive */
+  upsertSave: (save: SaveData) => void;
+  /** Drop a Save that was deleted elsewhere */
+  removeSave: (id: string) => void;
+  /** A Category was renamed or re-emojied elsewhere: update the tab and the cards */
+  applyCategoryChange: (change: Pick<CategoryData, 'id' | 'name' | 'emoji'>) => void;
+  /** A Category was deleted elsewhere: drop its tab and leave it if it was open */
+  removeCategory: (id: string) => void;
 
   // Local helpers
   addSaveToTop: (save: SaveData) => void;
@@ -337,29 +379,22 @@ export const useSavesStore = create<SavesStore>((set, get) => {
       emoji,
       ...(reminderOverrideTime !== undefined ? { reminder_override_time: reminderOverrideTime } : {}),
     });
-    const applyChanges = (c: CategoryData): CategoryData => {
-      const next: CategoryData = { ...c, name, emoji };
-      if (reminderOverrideTime === null) delete next.reminder_override_time;
-      else if (reminderOverrideTime !== undefined) next.reminder_override_time = reminderOverrideTime;
-      return next;
-    };
-    // Cards show the category name, so rename it on the saves too
-    set((s) => ({
-      categories: s.categories.map((c) => (c.id === id ? applyChanges(c) : c)),
-      ...withDerivedSaves(
-        s,
-        s.allSaves.map((sv) => (sv.category?.id === id ? { ...sv, category: { id, name } } : sv)),
-      ),
-    }));
+    set((s) => {
+      const renamed = withCategoryRenamed(s, { id, name, emoji });
+      const categories = renamed.categories.map((c) => {
+        if (c.id !== id || reminderOverrideTime === undefined) return c;
+        const next: CategoryData = { ...c };
+        if (reminderOverrideTime === null) delete next.reminder_override_time;
+        else next.reminder_override_time = reminderOverrideTime;
+        return next;
+      });
+      return { ...renamed, categories };
+    });
   },
 
   async deleteCategory(id): Promise<void> {
     await apiClient.delete(`/categories/${id}`);
-    set((s) => ({
-      categories: s.categories.filter((c) => c.id !== id),
-      ...(s.activeCategoryId === id ? withDerivedSaves(s, s.allSaves, { activeCategoryId: null }) : {}),
-      ...(s.activeCategoryId === id ? { activeCategoryId: null } : {}),
-    }));
+    set((s) => withCategoryRemoved(s, id));
     // The server moved this category's saves to "Other" — reload both lists
     // so cards and tab counts reflect the move.
     await Promise.all([get().fetchSaves({ refresh: true }), get().fetchCategories()]);
@@ -701,28 +736,47 @@ export const useSavesStore = create<SavesStore>((set, get) => {
     void get().fetchCategories();
   },
 
-  // ── Realtime (Supabase) ───────────────────────────────────────────────────
-  // Merges the updated row into allSaves and re-derives the visible list.
-  // Handles the case where the backend sends category_id instead of a nested category object.
-
+  // Merges a local edit (detail screen, Category picker) into one Save.
   updateSave(updatedSave): void {
-    const { categories } = get();
-
-    const update: Partial<SaveData> & { id: string } = { ...updatedSave };
-    const rawCatId = (updatedSave as { category_id?: string }).category_id;
-    if (rawCatId && !updatedSave.category) {
-      const cat = categories.find((c) => c.id === rawCatId);
-      if (cat) {
-        update.category = { id: cat.id, name: cat.name };
-      }
-    }
-
     set((s) =>
       withDerivedSaves(
         s,
-        s.allSaves.map((sv) => (sv.id === update.id ? { ...sv, ...update } : sv)),
+        s.allSaves.map((sv) => (sv.id === updatedSave.id ? { ...sv, ...updatedSave } : sv)),
       ),
     );
+  },
+
+  // ── Realtime (Supabase) ───────────────────────────────────────────────────
+  // services/realtime.ts turns each change event into one of these calls
+  // (ADR-0013); each re-derives the visible list once (ADR-0012).
+
+  upsertSave(save): void {
+    set((s) => {
+      const exists = s.allSaves.some((sv) => sv.id === save.id);
+      // A Save new to this device (added or restored elsewhere) goes on top,
+      // as a Save added on this device does (addSaveToTop).
+      const allSaves = exists
+        ? s.allSaves.map((sv) => (sv.id === save.id ? { ...sv, ...save } : sv))
+        : [save, ...s.allSaves];
+      return withDerivedSaves(s, allSaves);
+    });
+  },
+
+  removeSave(id): void {
+    const s = get();
+    if (!s.allSaves.some((sv) => sv.id === id)) return;
+    const selectedIds = new Set(s.selectedIds);
+    selectedIds.delete(id);
+    set({ ...withDerivedSaves(s, s.allSaves.filter((sv) => sv.id !== id)), selectedIds });
+    void deleteCachedThumbnail(id);
+  },
+
+  applyCategoryChange(change): void {
+    set((s) => withCategoryRenamed(s, change));
+  },
+
+  removeCategory(id): void {
+    set((s) => withCategoryRemoved(s, id));
   },
 
   // Adds a newly created save to the top of allSaves and re-derives visible list.
@@ -867,6 +921,10 @@ export function useSavesActions() {
       bulkDelete: s.bulkDelete,
       bulkMoveCategory: s.bulkMoveCategory,
       updateSave: s.updateSave,
+      upsertSave: s.upsertSave,
+      removeSave: s.removeSave,
+      applyCategoryChange: s.applyCategoryChange,
+      removeCategory: s.removeCategory,
       addSaveToTop: s.addSaveToTop,
       checkUserFlags: s.checkUserFlags,
       dismissTrialBanner: s.dismissTrialBanner,

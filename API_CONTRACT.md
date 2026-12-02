@@ -118,6 +118,10 @@ Backend: inserts row into user_engagement_signals. This feeds the AI smart sort 
 Response 200: { recorded: true }
 Call this from the mobile app: on 'opened' → when user taps a card to open detail view. On 'done' → when user marks done. On 'skipped' → when user marks skipped.
 8. WebSocket / Realtime
-Oshi uses Supabase Realtime (not custom WebSockets) for live updates.
-Client-side subscription (implement in app/src/services/realtime.ts):
-const subscription = supabase   .channel('saves-updates')   .on('postgres_changes', {     event: 'UPDATE',     schema: 'public',     table: 'saves',     filter: `user_id=eq.${userId}`,   }, (payload) => {     // payload.new contains the updated save record     // Update Zustand store with new data     useSavesStore.getState().updateSave(payload.new);   })   .subscribe();  // Cleanup on unmount return () => supabase.removeChannel(subscription);
+Oshi uses Supabase Realtime (not custom WebSockets) for live updates. This is how Sync works: a change made in either app, or by the server (AI worker, nightly purge), reaches every other signed-in device within seconds.
+Tables in the `supabase_realtime` publication: `saves`, `categories`, `users` (manual migration `20261202_realtime_sync.sql`). Row-level security (PRD §5.4) limits each person to their own rows.
+Client-side subscription (phone: app/src/services/realtime.ts; web: the same shape): one channel per signed-in person, `library-sync:<userId>`, with `postgres_changes` handlers for:
+- `saves` INSERT and UPDATE, filtered `user_id=eq.<userId>`. An UPDATE that sets `deleted_at` is a soft delete: remove the Save. One that clears it is an undo: put the Save back.
+- `saves` DELETE (nightly purge), unfiltered: Supabase can't filter deletes, and with RLS on, `payload.old` holds only `id`. Ignore ids the client doesn't hold.
+- `categories` INSERT, UPDATE and DELETE, the same way. Deleting a Category moves its Saves to "Other"; those arrive as `saves` UPDATEs.
+Rows arrive as raw table rows: snake_case columns, `null`s included, `category_id` rather than a nested `category`. Clients map them to the §3/§4 shapes themselves and re-read `GET /categories` (debounced) for counts and slugs. After the channel rejoins following a dropped connection, the client reloads `GET /saves` and `GET /categories` once, because events sent meanwhile are lost.

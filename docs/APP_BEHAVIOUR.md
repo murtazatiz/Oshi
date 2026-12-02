@@ -51,7 +51,7 @@ sequenceDiagram
   W->>W: status→processing → fetch metadata → classifyContent → resolveCategoryId
   W->>W: row → complete (or failed, keeping title/thumbnail if fetched)
   W-->>S: row UPDATE fires postgres_changes
-  S-->>X: app merges row via services/realtime.ts → savesStore.updateSave
+  S-->>X: app merges row via services/realtime.ts → savesStore.upsertSave
 ```
 
 Rules encoded there:
@@ -97,7 +97,14 @@ Every store mutation: update local state (via `withDerivedSaves`) → call API �
 
 ## 4. Realtime
 
-`services/realtime.ts` (ADR-0013) owns one app-global channel `saves-updates` subscribed to `postgres_changes` UPDATEs on `saves`. On each row: merge into `savesStore` (which maps `category_id` → nested category object if needed); refresh category counts when `processing_status` hits `complete` or the category changed. Subscribed while HomeScreen is mounted and a user session exists; idempotent resubscribe; torn down on unmount/sign-out. **Realtime over polling, always.**
+`services/realtime.ts` (ADR-0013) owns one app-global channel, `library-sync:<userId>`, with `postgres_changes` on `saves` and `categories` (insert, update, delete; inserts and updates filtered to the person's `user_id`, deletes unfiltered because Supabase can't filter them). Each event becomes one savesStore call, which re-derives the visible list once (ADR-0012):
+- **saves insert, or update with `deleted_at` empty** → `upsertSave`: the row is mapped to the card shape (`category_id` → `{id, name}` from the loaded Categories) and merged, or added on top if this device doesn't have it (a Save from another device, or an undo made elsewhere). A Category this device hasn't loaded yet triggers a Category reload first, then a full Library reload if it still can't be placed.
+- **saves update with `deleted_at` set, or delete (nightly purge)** → `removeSave` (also drops it from a multi-select and its cached thumbnail). Unknown ids are ignored.
+- **categories update** → `applyCategoryChange` renames the tab and every card showing it; **delete** → `removeCategory` (back to All if it was open; its Saves arrive separately as moves to Other).
+- Counts, slugs, new Categories and order come from a debounced (600 ms) `GET /categories` after any change that moves a count: a new or removed Save, a status or Category change, or the AI finishing. A device's own echoed changes don't trigger it, because its optimistic state already matches.
+- If the channel rejoins after a dropped connection, the Library and Categories reload once. App foreground already reloads.
+
+Subscribed while HomeScreen is mounted and a user session exists; idempotent resubscribe; torn down on unmount/sign-out. Needs `20261202_realtime_sync.sql` (categories in the publication). **Realtime over polling, always.**
 
 ## 5. Offline queue
 

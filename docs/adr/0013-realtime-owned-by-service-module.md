@@ -10,3 +10,5 @@ The app-global Supabase channel lived inside HomeScreen (ref + teardown + row me
 
 ## Consequences
 Screens hold no realtime infrastructure; auth-scoped resubscription has one home. FIX-20260918-06, TC-AI-05.
+
+**Update 2026-12-02 (#10):** the module grew from saves updates to every change on Saves and Categories, for Sync between devices. Its interface is now `subscribeToLiveUpdates(userId)` / `unsubscribeFromLiveUpdates()`. The ownership decision is unchanged.

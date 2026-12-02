@@ -3,7 +3,7 @@
 > How to get the Oshi backend (API + background workers + Redis) running on Render, using the
 > Blueprint in `render.yaml` at the repo root. Why Render: [ADR-0025](adr/0025-backend-on-render-free-tier-for-testing.md).
 >
-> **Doc version:** 1.0 · **Created:** 2026-11-29 14:50 UTC · **Last updated:** 2026-11-29 14:50 UTC
+> **Doc version:** 1.1 · **Created:** 2026-11-29 14:50 UTC · **Last updated:** 2026-12-02 UTC
 
 The database stays on Supabase; nothing there changes. Render runs two things:
 
@@ -48,6 +48,18 @@ The database stays on Supabase; nothing there changes. Render runs two things:
 
 After this, every merge to `main` that touches the backend redeploys automatically.
 
+## Database changes: run them in Supabase first
+
+Schema and Supabase setting changes ship as SQL files in `backend/prisma/manual-migrations/`
+([ADR-0020](adr/0020-manual-sql-migrations-until-baseline.md)). Each one is safe to run twice. Run each new
+file **in date order** in Supabase → SQL Editor, *before* the deploy or app build that needs it:
+
+| File | What it does | Run before |
+|---|---|---|
+| `20261123_add_morning_digest.sql` | Morning Digest column and notification type | the backend deploy (every `users` query fails without it) |
+| `20261124_add_analytics_opt_out.sql` | Server analytics opt-out column | the backend deploy (same reason) |
+| `20261202_realtime_sync.sql` | Lets Supabase send live changes for Categories and the account, so the phone and web stay in sync | installing a phone build with live Category sync. Nothing breaks if it's late; Category changes just aren't live |
+
 ## Later
 
 - **Pro purchases:** in RevenueCat → Project → Integrations → Webhooks, set the URL to
@@ -71,3 +83,4 @@ After this, every merge to `main` that touches the backend redeploys automatical
 | Doc version | Date (UTC) | Change |
 |-------------|------------|--------|
 | 1.0 | 2026-11-29 14:50 | Initial guide for the Render Blueprint. |
+| 1.1 | 2026-12-02 | Added the list of database changes to run in Supabase first (#10). |

@@ -42,8 +42,8 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { ParamListBase } from '@react-navigation/native';
 
 import {
-  subscribeToSaveUpdates,
-  unsubscribeFromSaveUpdates,
+  subscribeToLiveUpdates,
+  unsubscribeFromLiveUpdates,
 } from '../services/realtime';
 import { openPaywall } from '../services/paywall';
 import analytics from '../services/analytics';
@@ -550,8 +550,8 @@ export default function HomeScreen(): React.JSX.Element {
 
   useEffect(() => {
     if (!userId) return;
-    subscribeToSaveUpdates();
-    return () => unsubscribeFromSaveUpdates();
+    subscribeToLiveUpdates(userId);
+    return () => unsubscribeFromLiveUpdates();
   }, [userId]);
 
   // ── Deep link: oshi://library/:categorySlug (PRD §4) ──────────────────────

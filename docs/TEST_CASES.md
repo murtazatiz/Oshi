@@ -3,7 +3,7 @@
 > The regression catalogue. **Before merging any feature, run the sections it touches; before any release, run every P0.**
 > When you add a feature, add its cases here in the same PR — a feature without cases is untested by definition.
 >
-> **Doc version:** 1.0 · **Created:** 2026-09-18 17:33 UTC · **Last updated:** 2026-12-02 (web app foundation, #9) · **App/Backend:** 1.0.0
+> **Doc version:** 1.0 · **Created:** 2026-09-18 17:33 UTC · **Last updated:** 2026-12-02 (live Sync on the phone, #10) · **App/Backend:** 1.0.0
 
 ## How to run
 
@@ -65,7 +65,7 @@ Status legend for cases themselves: *Active* unless marked **Retired** (IDs are 
 | TC-AI-02 | P0 | e2e | Failure & retry | Save an unreachable URL (or run with OpenAI key removed) | Card lands in Failed state, keeping any fetched title/thumbnail. Tap Retry → `POST /saves/:id/retry` → Processing again. Retrying a non-failed save → `422` |
 | TC-AI-03 | P1 | api | Low confidence → Other | Feed `parseAiResponse` (exported, `backend/src/services/aiService.ts`) a JSON string with `confidence_score: 0.3, category: "Travel"` and valid names `["Travel","Other"]` | Returned category is `"Other"`. Also: markdown-fenced JSON is stripped; unknown `content_type` → `"other"`; >3 tags truncated; confidence clamped to [0,1] |
 | TC-AI-04 | P1 | api | Category deleted mid-processing | `resolveCategoryId("Travel", categories-without-Travel-but-with-Other)` | Returns the "Other" id; with no "Other" either → `null`. Case-insensitive: `"travel"` matches `"Travel"` |
-| TC-AI-05 | P0 | e2e | Realtime card update | Two devices (or device + DB console): complete processing for a save | Card updates **without any refresh** via the `saves-updates` channel; category tab counts refresh when processing completes or category changes |
+| TC-AI-05 | P0 | e2e | Realtime card update | Two devices (or device + DB console): complete processing for a save | Card updates **without any refresh** via the `library-sync` channel (`app/src/services/realtime.ts`); category tab counts refresh when processing completes or category changes. Cross-device changes: §19 |
 
 ## 4 · Library (Home screen)
 
@@ -227,6 +227,22 @@ Run against the web app (`cd web && npm run dev`, with `web/.env.local` pointing
 | TC-WEB-08 | P0 | web | Open-redirect guard | Signed in, open `/sign-in?next=https://evil.example` | Stays on the web app's Library |
 | TC-WEB-09 | P1 | web | API unreachable | Stop the backend (or point `NEXT_PUBLIC_API_BASE_URL` at a dead address) and load the Library | "We couldn't load your Library" with Try again; Try again recovers once the backend is back |
 
+## 19 · Sync
+
+Two devices signed in to **the same account**: **A** makes the change, **B** watches its Library. Today both are phones; once the web app has live updates (#13), rerun with A or B as the web app. Run `backend/prisma/manual-migrations/20261202_realtime_sync.sql` in Supabase first. "Within seconds" means about 5 seconds, with no pull-to-refresh, and without leaving and reopening the screen.
+
+| ID | P | Type | Case | Steps | Expected |
+|----|---|------|------|-------|----------|
+| TC-SYNC-01 | P0 | e2e | New Save arrives | B on the Library (All). Share a link on A | Within seconds the Save appears at the top of B's Library as "processing", then fills in when the AI finishes (TC-AI-05). B's Category count goes up by one |
+| TC-SYNC-02 | P0 | e2e | Delete and undo | Delete a Save on A, then tap Undo on A within the toast's time | It disappears from B within seconds, then comes back on B after Undo. B's counts follow both times |
+| TC-SYNC-03 | P0 | e2e | Edits | On A: mark a Save done, mark another skipped, add a note to a third, move a fourth to another Category, then mark the first unread again | Each change shows on B's card within seconds (badge, note on its detail screen once reopened, Category name). B's tab counts follow |
+| TC-SYNC-04 | P1 | e2e | Category create, rename, delete | On A: create a Category; rename it and change its emoji; move a Save into it; delete it. Have B's tab on that Category before the delete | B gets the new tab, then the new name and emoji on the tab and on the card. After the delete, B's tab disappears, B goes back to All, and the Save shows under Other |
+| TC-SYNC-05 | P1 | e2e | Category order | Reorder Categories on A (Settings → Categories) | B's tabs take the new order within seconds |
+| TC-SYNC-06 | P0 | e2e | Other accounts never arrive | Device C signed in to a **second** account, on its Library. Repeat TC-SYNC-01 to 04 on A | Nothing changes on C. Repeat with C making changes: nothing arrives on A or B |
+| TC-SYNC-07 | P1 | e2e | Catch-up after a dropped connection | Turn B's network off. On A add a Save and delete another. Turn B's network back on and leave B on the Library | B shows both changes within about 30 seconds of reconnecting, without a manual refresh. Also: background B, make a change on A, bring B back; it shows (foreground refresh) |
+| TC-SYNC-08 | P2 | e2e | Nightly purge | Hard-delete a Save row of the account in the Supabase table editor (stands in for the purge) | It disappears from B's Library within seconds |
+| TC-SYNC-09 | P1 | api | Realtime publication | In Supabase SQL Editor run the final `SELECT` of `20261202_realtime_sync.sql` | Lists `categories`, `saves` and `users`. Table Editor shows RLS enabled on all three |
+
 ## Coverage map
 
 | Area | Cases | Journeys |
@@ -250,8 +266,9 @@ Run against the web app (`cd web && npm run dev`, with `web/.env.local` pointing
 | Data retention 16 | 2 | J12 |
 | Analytics 17 | 2 | — |
 | Web app 18 | 9 | — |
+| Sync 19 | 9 | — |
 
-**Total: 103 cases (P0: 39 · P1: 56 · P2: 8 — plus the P0 gate, so 40 P0 rows in all).**
+**Total: 112 cases (P0: 43 · P1: 60 · P2: 9 — plus the P0 gate, so 44 P0 rows in all).**
 
 > Paywall wiring landed 2026-11-23 (FIX-20261123-01); TC-SUB-01 is no longer known-blocked.
 >

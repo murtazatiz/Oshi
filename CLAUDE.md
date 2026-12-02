@@ -229,7 +229,10 @@ is exported for navigating outside the React tree.
   (`limit=500`) and does category/search/platform/status filtering **client-side**
   via `applyFilter`. Mutations are **optimistic** (update local state, call API,
   roll back on failure) and re-derive the visible `saves` list each time.
-- Realtime updates flow through `savesStore.updateSave(payload.new)`.
+- Realtime (`services/realtime.ts`, channel `library-sync:<userId>`) hears every
+  insert/update/delete on the person's `saves` and `categories` and routes it
+  into `savesStore.upsertSave` / `removeSave` / `applyCategoryChange` /
+  `removeCategory`. `updateSave` is for local partial edits.
 - Stores export `useShallow`-wrapped selector hooks (`useSaves`,
   `useSavesActions`, etc.) — prefer these over subscribing to the whole store.
 

@@ -9,8 +9,15 @@ import styles from './SaveCard.module.css';
 
 interface SaveCardProps {
   save: Save;
+  /** Open in the reading panel */
   isSelected: boolean;
   onOpen: (id: string) => void;
+  /** Ticked for a bulk action (#22) */
+  isChecked: boolean;
+  /** Some Save is ticked: every card shows its tick box */
+  isSelecting: boolean;
+  /** Tick or untick; `range` (shift) ticks everything from the last one ticked */
+  onToggleCheck: (id: string, range: boolean) => void;
   /** The Library search; matches are highlighted (PRD §3.3.8) */
   searchQuery: string;
   variant: ViewMode;
@@ -35,10 +42,21 @@ function Highlighted({ text, query }: { text: string; query: string }) {
 
 /**
  * One Save in the Library, as a grid card or a list row. Clicking anywhere on
- * it opens the reading panel. Memoised: a search or a live change re-renders
+ * it opens the reading panel; its tick box (on hover, or always once something
+ * is ticked) selects it for a bulk action (#22). Ctrl/⌘-click ticks too, and
+ * shift-click ticks a range. Memoised: a search or a live change re-renders
  * only the cards it touches.
  */
-export const SaveCard = memo(function SaveCard({ save, isSelected, onOpen, searchQuery, variant }: SaveCardProps) {
+export const SaveCard = memo(function SaveCard({
+  save,
+  isSelected,
+  onOpen,
+  isChecked,
+  isSelecting,
+  onToggleCheck,
+  searchQuery,
+  variant,
+}: SaveCardProps) {
   const platform = getPlatformMeta(save.platform);
   const [hasImageFailed, setHasImageFailed] = useState(false);
 
@@ -58,9 +76,35 @@ export const SaveCard = memo(function SaveCard({ save, isSelected, onOpen, searc
       data-variant={variant}
       data-status={save.status}
       data-selected={isSelected || undefined}
+      data-checked={isChecked || undefined}
+      data-selecting={isSelecting || undefined}
       data-save-id={save.id}
       aria-busy={isProcessing}
     >
+      <label className={styles.check}>
+        <input
+          type="checkbox"
+          className={styles.checkInput}
+          checked={isChecked}
+          aria-label={`Select ${title}`}
+          // onClick, not onChange: it knows whether Shift was held (shift + Space works too).
+          onClick={(e) => onToggleCheck(save.id, e.shiftKey)}
+          onChange={() => undefined}
+        />
+        <span className={styles.checkBox} aria-hidden="true">
+          <svg width="14" height="14" viewBox="0 0 14 14">
+            <path
+              d="M3 7.5l2.5 2.5L11 4.5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </span>
+      </label>
+
       <div
         className={styles.thumb}
         style={{ background: `linear-gradient(135deg, ${platform.gradient[0]}, ${platform.gradient[1]})` }}
@@ -94,7 +138,12 @@ export const SaveCard = memo(function SaveCard({ save, isSelected, onOpen, searc
           <button
             type="button"
             className={styles.open}
-            onClick={() => onOpen(save.id)}
+            data-card-open=""
+            onClick={(e) => {
+              if (e.metaKey || e.ctrlKey) onToggleCheck(save.id, false);
+              else if (e.shiftKey && isSelecting) onToggleCheck(save.id, true);
+              else onOpen(save.id);
+            }}
             aria-current={isSelected || undefined}
           >
             <Highlighted text={title} query={query} />

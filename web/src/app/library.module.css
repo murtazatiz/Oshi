@@ -144,6 +144,50 @@
   white-space: nowrap;
 }
 
+.headingMeta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+/* Opens the keyboard shortcuts (#22). Touch screens have no keyboard to use them with. */
+.shortcutsButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 var(--space-sm);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--color-text-secondary);
+  font: var(--text-body-small);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.shortcutsButton:hover {
+  border-color: var(--color-border);
+  color: var(--color-text-primary);
+}
+
+.shortcutsButton:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+@media (hover: none) {
+  .shortcutsButton {
+    display: none;
+  }
+}
+
+/* Room below the last row, so the selection bar never covers a card (#22). */
+.shell[data-selecting] .main {
+  padding-bottom: 160px;
+}
+
 .grid {
   list-style: none;
   margin: 0;

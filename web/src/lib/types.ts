@@ -96,6 +96,18 @@ export interface SignalResponse {
   streak_count?: number;
 }
 
+/** POST /saves/bulk: one change to many Saves (#22, API contract §3). */
+export type BulkRequest =
+  | { action: 'status'; ids: string[]; status: SaveStatus }
+  | { action: 'move'; ids: string[]; category_id: string | null }
+  | { action: 'delete'; ids: string[] }
+  | { action: 'restore'; ids: string[] };
+
+/** The ids the bulk change was applied to (others weren't the person's, or were already in that state). */
+export interface BulkResponse {
+  ids: string[];
+}
+
 /** The standard error envelope (API contract §error format). */
 export interface ApiErrorBody {
   error: { code: string; message: string; statusCode: number };

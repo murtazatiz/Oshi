@@ -4,6 +4,7 @@ import { useId, useRef, useState } from 'react';
 import { SORT_OPTIONS, STATUS_OPTIONS, type SortOption, type ViewMode } from '@/lib/libraryFilter';
 import { getPlatformMeta, PLATFORM_META, type Platform } from '@/lib/platforms';
 import type { SaveStatus } from '@/lib/types';
+import { SEARCH_INPUT_ID } from '@/lib/useLibraryShortcuts';
 import styles from './LibraryToolbar.module.css';
 
 export interface LibraryToolbarProps {
@@ -46,6 +47,7 @@ export function LibraryToolbar(props: LibraryToolbarProps) {
           <SearchIcon />
           <input
             ref={searchRef}
+            id={SEARCH_INPUT_ID}
             className={styles.searchInput}
             type="search"
             placeholder="Search titles, summaries, notes and tags"

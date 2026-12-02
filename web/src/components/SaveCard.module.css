@@ -242,3 +242,114 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ── Ticking Saves for a bulk action (#22) ─────────────────────────────── */
+
+/* Ticked: the accent outline, a touch of tint, and full strength even when done */
+.card[data-checked] {
+  opacity: 1;
+  border-color: var(--color-accent);
+  background: linear-gradient(var(--color-sidebar-active), var(--color-sidebar-active)), var(--color-surface);
+}
+
+/* A 44px hit area in the top-left corner, above the card-wide open button */
+.check {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s ease-out;
+}
+
+/* Shown on hover and keyboard focus, and on every card once one is ticked */
+.card:hover .check,
+.check:has(:focus-visible),
+.card[data-selecting] .check,
+.card[data-checked] .check {
+  opacity: 1;
+}
+
+/* Touch screens have no hover: always shown */
+@media (hover: none) {
+  .check {
+    opacity: 1;
+  }
+}
+
+/* The real control covers the whole corner, on top, so a click keeps its Shift. */
+.checkInput {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.checkBox {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid #ffffff;
+  background: rgba(0, 0, 0, 0.35);
+  color: transparent;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+  backdrop-filter: blur(4px);
+  pointer-events: none;
+}
+
+.check:hover .checkBox {
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.checkInput:checked + .checkBox {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.checkInput:focus-visible + .checkBox {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* In the grid the tick box takes the top-left corner, so the platform sits bottom-left */
+.card[data-variant='grid'] .platformBadge {
+  top: auto;
+  bottom: var(--space-sm);
+}
+
+/* In the list the tick box is its own column, always shown (like a mail inbox) */
+.card[data-variant='list'] {
+  padding-left: 44px;
+}
+
+.card[data-variant='list'] .check {
+  bottom: 0;
+  height: auto;
+  opacity: 1;
+}
+
+.card[data-variant='list'] .checkBox {
+  border-color: var(--color-text-muted);
+  background: var(--color-surface);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.card[data-variant='list'] .check:hover .checkInput:not(:checked) + .checkBox {
+  border-color: var(--color-text-secondary);
+}
+
+.card[data-variant='list'] .checkInput:checked + .checkBox {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}

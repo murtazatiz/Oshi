@@ -21,6 +21,11 @@
  *
  * Settings (#18) change the same profile and Categories, so they live here too:
  * the Library and Settings always agree, and moving between them costs nothing.
+ *
+ * Many Saves at once (#22): the person ticks Saves (checkedIds; separate from
+ * the one open in the panel), then marks them done or skipped, moves or
+ * deletes them in one POST /saves/bulk. The toast's Undo puts the whole batch
+ * back. A bulk action only ever touches ticked Saves that are on screen.
  */
 import { create } from 'zustand';
 import type { AddOutcome } from './addLinks';
@@ -48,6 +53,8 @@ import type {
   Save,
   SaveStatus,
   SignalResponse,
+  BulkRequest,
+  BulkResponse,
 } from './types';
 
 export type LoadState = 'loading' | 'ready' | 'error';
@@ -63,7 +70,7 @@ export type SettingsOutcome = { kind: 'done' } | { kind: 'failed'; message: stri
 
 /** The message at the bottom of the screen: an undo offer, news, or an error. */
 export type Toast =
-  | { kind: 'undo'; id: number; message: string; saveId: string }
+  | { kind: 'undo'; id: number; message: string }
   | { kind: 'info'; id: number; message: string }
   | { kind: 'error'; id: number; message: string };
 
@@ -87,6 +94,8 @@ export interface LibraryState {
   viewMode: ViewMode;
   /** The Save open in the reading panel */
   selectedSaveId: string | null;
+  /** Saves ticked for a bulk action (#22). Only the ones on screen count. */
+  checkedIds: string[];
   /** GET /users/me; null until loaded */
   profile: Profile | null;
   toast: Toast | null;
@@ -122,16 +131,28 @@ interface LibraryActions {
   /** POST /saves (#15). The new Save goes on top; the AI fills it in live. */
   addSave: (url: string) => Promise<AddOutcome>;
   showInfo: (message: string) => void;
-  setStatus: (id: string, status: SaveStatus) => Promise<void>;
+  /** With `withUndo` (a keyboard shortcut), the toast offers to put the old status back. */
+  setStatus: (id: string, status: SaveStatus, opts?: { withUndo?: boolean }) => Promise<void>;
   moveToCategory: (id: string, categoryId: string) => Promise<void>;
   /** Resolves false when the note couldn't be saved (the panel keeps the text). */
   saveNote: (id: string, note: string) => Promise<boolean>;
   deleteSave: (id: string) => Promise<void>;
-  undoDelete: () => Promise<void>;
+  /** What the toast's Undo button does: put back the last delete or bulk change. */
+  undo: () => Promise<void>;
   retrySave: (id: string) => Promise<void>;
   /** The 'opened' engagement signal: smart sort, and the Streak (ADR-0029). */
   markOpened: (id: string) => Promise<void>;
   dismissToast: () => void;
+
+  // Many Saves at once (#22)
+  /** Tick or untick one Save. With `range` (shift-click), tick every Save between the last one ticked and this one. */
+  toggleChecked: (id: string, opts?: { range?: boolean }) => void;
+  /** Tick every Save on screen: the open Category, narrowed by search and filters. */
+  checkAllVisible: () => void;
+  clearChecked: () => void;
+  bulkSetStatus: (status: SaveStatus) => Promise<void>;
+  bulkMove: (categoryId: string) => Promise<void>;
+  bulkDelete: () => Promise<void>;
 
   // Categories (#17)
   /** POST /categories. The AI offers it for the next Saves (ADR-0003). */
@@ -192,6 +213,7 @@ const initialState: LibraryState = {
   sort: DEFAULT_PREFERENCES.sort,
   viewMode: DEFAULT_PREFERENCES.viewMode,
   selectedSaveId: null,
+  checkedIds: [],
   profile: null,
   toast: null,
   isOnline: true,
@@ -208,8 +230,10 @@ let toastCounter = 0;
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
 const SEARCH_SETTLE_MS = 1200;
 
-/** The last deleted Save, where it was, and its DELETE request (undo waits for it). */
-let lastDeleted: { save: Save; index: number; request: Promise<boolean> } | null = null;
+/** What the undo toast puts back if pressed; tied to that toast, so a newer message cancels it. */
+let pendingUndo: { toastId: number; run: () => Promise<void> } | null = null;
+/** The last Save ticked or unticked: where a shift-click range starts (#22). */
+let checkAnchor: string | null = null;
 /**
  * Saves being put back by undo. Realtime may still deliver the delete's own
  * echo after undo was pressed; for these ids it's ignored, so the card
@@ -291,6 +315,51 @@ function insertAt(saves: Save[], save: Save, index: number): Save[] {
   return next;
 }
 
+/** A Save taken off the list, and where it was. */
+interface Removed {
+  save: Save;
+  index: number;
+}
+
+/** Put removed Saves back where they were (lowest index first, so each lands in its old place). */
+function putBack(saves: Save[], removed: Removed[]): Save[] {
+  return [...removed].sort((a, b) => a.index - b.index).reduce((list, r) => insertAt(list, r.save, r.index), saves);
+}
+
+/** Change several Saves, each in its own way. */
+function patchMany(saves: Save[], changes: Map<string, Partial<Save>>): Save[] {
+  return saves.map((sv) => {
+    const change = changes.get(sv.id);
+    return change ? { ...sv, ...change } : sv;
+  });
+}
+
+/** "1 Save" / "3 Saves" */
+function savesLabel(count: number): string {
+  return count === 1 ? '1 Save' : `${count} Saves`;
+}
+
+/** The ids in `before`, grouped by what one field was (one undo request per group). */
+function groupIds<K>(before: Map<string, Partial<Save>>, keyOf: (b: Partial<Save>) => K): Map<K, string[]> {
+  const groups = new Map<K, string[]>();
+  for (const [id, b] of before) {
+    const key = keyOf(b);
+    groups.set(key, [...(groups.get(key) ?? []), id]);
+  }
+  return groups;
+}
+
+function sendBulk(body: BulkRequest): Promise<BulkResponse> {
+  return api<BulkResponse>('/saves/bulk', { method: 'POST', body });
+}
+
+const STATUS_DONE_TEXT: Record<SaveStatus, string> = {
+  done: 'marked done',
+  skipped: 'skipped',
+  unread: 'marked unread',
+};
+const BULK_STATUS_ACTION = { done: 'done', skipped: 'skip', unread: 'unread' } as const;
+
 export const useLibraryStore = create<LibraryStore>((set, get) => {
   /** Apply a live change now, and again after any in-flight load lands. */
   function applyLive(change: Change): void {
@@ -321,6 +390,146 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
       if (failMessage) set({ toast: errorToast(failure(err, failMessage)) });
       return false;
     }
+  }
+
+  /**
+   * The same for many Saves (#22): change each one (`changesFor` sees its
+   * current values), send one request, and on failure put back exactly what
+   * each had. Resolves to what each had before (for undo), or null if it failed.
+   */
+  async function optimisticMany(
+    ids: string[],
+    changesFor: (save: Save) => Partial<Save>,
+    request: () => Promise<unknown>,
+    failMessage: string,
+  ): Promise<Map<string, Partial<Save>> | null> {
+    const wanted = new Set(ids);
+    const before = new Map<string, Partial<Save>>();
+    const after = new Map<string, Partial<Save>>();
+    for (const save of get().allSaves) {
+      if (!wanted.has(save.id)) continue;
+      const changes = changesFor(save);
+      before.set(save.id, snapshot(save, changes));
+      after.set(save.id, changes);
+    }
+    if (after.size === 0) return before;
+    applyLive((s) => ({ allSaves: patchMany(s.allSaves, after) }));
+    try {
+      await request();
+      return before;
+    } catch (err) {
+      applyLive((s) => ({ allSaves: patchMany(s.allSaves, before) }));
+      set({ toast: errorToast(failure(err, failMessage)) });
+      return null;
+    }
+  }
+
+  /** Show `message` with an Undo button that runs `run`. */
+  function offerUndo(message: string, run: () => Promise<void>): void {
+    toastCounter += 1;
+    pendingUndo = { toastId: toastCounter, run };
+    set({ toast: { kind: 'undo', id: toastCounter, message } });
+  }
+
+  /**
+   * Undo a status change or a move: put one field of each Save back as it
+   * was. A batch can mix earlier statuses or Categories, so it's one request
+   * per earlier value.
+   */
+  async function revert<K>(
+    before: Map<string, Partial<Save>>,
+    keyOf: (was: Partial<Save>) => K,
+    send: (was: K, ids: string[]) => Promise<unknown>,
+    action: 'status' | 'move',
+  ): Promise<void> {
+    const results = await Promise.all(
+      [...groupIds(before, keyOf)].map(([was, ids]) =>
+        optimisticMany(ids, (save) => before.get(save.id) ?? {}, () => send(was, ids), "Couldn't undo that."),
+      ),
+    );
+    if (results.every((r) => r !== null)) analytics.undoActionUsed(action);
+    void get().refreshCategories();
+  }
+
+  /**
+   * Take Saves off the screen at once, send the delete, and offer Undo. A
+   * failed delete puts them back where they were. Undo puts them back at once,
+   * waits for the delete (a restore sent first would find nothing to restore),
+   * then restores. Resolves to whether the delete went through.
+   */
+  function deleteWithUndo(
+    saves: Save[],
+    send: () => Promise<unknown>,
+    restore: () => Promise<Save[]>,
+    text: { done: string; failed: string },
+  ): Promise<boolean> {
+    const all = get().allSaves;
+    const removed: Removed[] = saves
+      .map((save) => ({ save, index: all.findIndex((sv) => sv.id === save.id) }))
+      .filter((r) => r.index !== -1);
+    const ids = new Set(removed.map((r) => r.save.id));
+    applyLive((s) => ({ allSaves: s.allSaves.filter((sv) => !ids.has(sv.id)) }));
+    set((s) => ({
+      selectedSaveId: s.selectedSaveId !== null && ids.has(s.selectedSaveId) ? null : s.selectedSaveId,
+      checkedIds: s.checkedIds.filter((id) => !ids.has(id)),
+    }));
+
+    const request = send().then(
+      () => true,
+      (err: unknown) => {
+        applyLive((s) => ({ allSaves: putBack(s.allSaves, removed) }));
+        set({ toast: errorToast(failure(err, text.failed)) });
+        return false;
+      },
+    );
+
+    offerUndo(text.done, async () => {
+      for (const id of ids) undoingIds.add(id);
+      applyLive((s) => ({ allSaves: putBack(s.allSaves, removed) }));
+      try {
+        if (!(await request)) return; // The delete failed: they're already back.
+        const restored = new Map((await restore()).map((sv) => [sv.id, sv]));
+        // Back in their old places, even if a live echo got there first and put one on top.
+        applyLive((s) => {
+          const current = new Map(s.allSaves.filter((sv) => ids.has(sv.id)).map((sv) => [sv.id, sv]));
+          const again = removed.map((r) => ({
+            index: r.index,
+            save: { ...r.save, ...current.get(r.save.id), ...restored.get(r.save.id) },
+          }));
+          return { allSaves: putBack(s.allSaves.filter((sv) => !ids.has(sv.id)), again) };
+        });
+        analytics.undoActionUsed('delete');
+        void get().refreshCategories();
+      } catch (err) {
+        applyLive((s) => ({ allSaves: s.allSaves.filter((sv) => !ids.has(sv.id)) }));
+        set({ toast: errorToast(failure(err, "Couldn't undo the delete.")) });
+      } finally {
+        for (const id of ids) undoingIds.delete(id);
+      }
+    });
+    return request;
+  }
+
+  /** The ticked Saves on screen, unticking everything: a bulk action is about to use them. */
+  function takeChecked(): Save[] {
+    const checked = selectCheckedSaves(get());
+    checkAnchor = null;
+    set({ checkedIds: [] });
+    return checked;
+  }
+
+  /** A failed bulk action ticks its Saves again, so trying again is one click. */
+  function recheck(ids: string[]): void {
+    if (get().checkedIds.length === 0) set({ checkedIds: ids });
+  }
+
+  /** Untick Saves that a new Category, search or filter took off the screen. */
+  function keepVisibleChecked(): void {
+    const s = get();
+    if (s.checkedIds.length === 0) return;
+    const visible = new Set(selectVisibleSaves(s).map((sv) => sv.id));
+    const kept = s.checkedIds.filter((id) => visible.has(id));
+    if (kept.length !== s.checkedIds.length) set({ checkedIds: kept });
   }
 
   return {
@@ -390,10 +599,12 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
         if (name) analytics.libraryCategoryTabChanged(name);
       }
       set({ activeCategoryId: id, searchQuery: '' });
+      keepVisibleChecked();
     },
 
     setSearchQuery(searchQuery) {
       set({ searchQuery });
+      keepVisibleChecked();
       // Once per settled search, not per key (TC-ANL-01).
       if (searchTimer) clearTimeout(searchTimer);
       searchTimer = null;
@@ -408,10 +619,12 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
 
     setPlatformFilter(platformFilter) {
       set({ platformFilter });
+      keepVisibleChecked();
     },
 
     setStatusFilter(statusFilter) {
       set({ statusFilter });
+      keepVisibleChecked();
     },
 
     clearFilters() {
@@ -496,7 +709,8 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
       set({ toast: { kind: 'info', id: toastCounter, message } });
     },
 
-    async setStatus(id, status) {
+    async setStatus(id, status, opts) {
+      const previous = get().allSaves.find((sv) => sv.id === id)?.status;
       const isSaved = await optimistic(
         id,
         { status },
@@ -505,6 +719,17 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
       );
       if (!isSaved) return;
       analytics.saveStatusChanged(id, status);
+      if (opts?.withUndo && previous && previous !== status) {
+        const text = STATUS_DONE_TEXT[status];
+        offerUndo(`${text.charAt(0).toUpperCase()}${text.slice(1)}`, () =>
+          revert(
+            new Map([[id, { status: previous }]]),
+            (was) => was.status ?? 'unread',
+            (was, ids) => sendBulk({ action: 'status', ids, status: was }),
+            'status',
+          ),
+        );
+      }
       void get().refreshCategories();
       // Done and skipped feed smart sort, as on the phone (API contract §7).
       if (status !== 'unread') {
@@ -542,61 +767,27 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
     },
 
     async deleteSave(id) {
-      const s = get();
-      const index = s.allSaves.findIndex((sv) => sv.id === id);
-      const save = s.allSaves[index];
+      const save = get().allSaves.find((sv) => sv.id === id);
       if (!save) return;
-
-      toastCounter += 1;
-      applyLive((st) => ({ allSaves: st.allSaves.filter((sv) => sv.id !== id) }));
-      set((st) => ({
-        selectedSaveId: st.selectedSaveId === id ? null : st.selectedSaveId,
-        toast: { kind: 'undo', id: toastCounter, message: 'Save deleted', saveId: id },
-      }));
-
-      const request = api(`/saves/${id}`, { method: 'DELETE' }).then(
-        () => true,
-        (err: unknown) => {
-          applyLive((st) => ({ allSaves: insertAt(st.allSaves, save, index) }));
-          set({ toast: errorToast(failure(err, "Couldn't delete this Save.")) });
-          return false;
-        },
+      const isDeleted = await deleteWithUndo(
+        [save],
+        () => api(`/saves/${id}`, { method: 'DELETE' }),
+        async () => [await api<Save>(`/saves/${id}/restore`, { method: 'POST' })],
+        { done: 'Save deleted', failed: "Couldn't delete this Save." },
       );
-      lastDeleted = { save, index, request };
-      if (!(await request)) return;
+      if (!isDeleted) return;
       analytics.saveDeleted(id);
       void get().refreshCategories();
     },
 
-    async undoDelete() {
-      const entry = lastDeleted;
-      lastDeleted = null;
+    async undo() {
+      const entry = pendingUndo;
+      const { toast } = get();
+      // Only while its toast is showing: Undo means "the thing that message is about".
+      if (!entry || toast?.kind !== 'undo' || toast.id !== entry.toastId) return;
+      pendingUndo = null;
       set({ toast: null });
-      if (!entry) return;
-      // Undo puts it back where it was, as it was. A restore sent before the
-      // delete lands would find nothing to restore, so wait for the delete.
-      const { id } = entry.save;
-      undoingIds.add(id);
-      applyLive((s) => ({ allSaves: insertAt(s.allSaves, entry.save, entry.index) }));
-      try {
-        if (!(await entry.request)) return; // The delete failed: it's already back.
-        const restored = await api<Save>(`/saves/${id}/restore`, { method: 'POST' });
-        // Back in its old place, even if a live echo got there first and put it on top.
-        applyLive((s) => ({
-          allSaves: insertAt(
-            s.allSaves.filter((sv) => sv.id !== id),
-            { ...entry.save, ...restored },
-            entry.index,
-          ),
-        }));
-        analytics.undoActionUsed('delete');
-        void get().refreshCategories();
-      } catch (err) {
-        applyLive((s) => ({ allSaves: s.allSaves.filter((sv) => sv.id !== id) }));
-        set({ toast: errorToast(failure(err, "Couldn't undo the delete.")) });
-      } finally {
-        undoingIds.delete(id);
-      }
+      await entry.run();
     },
 
     async retrySave(id) {
@@ -626,6 +817,126 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
 
     dismissToast() {
       set({ toast: null });
+    },
+
+    toggleChecked(id, opts) {
+      const s = get();
+      const wasEmpty = selectCheckedSaves(s).length === 0;
+      const checked = new Set(s.checkedIds);
+      const anchor = checkAnchor;
+      checkAnchor = id;
+      const visible = opts?.range && anchor && anchor !== id ? selectVisibleSaves(s) : [];
+      const from = visible.findIndex((sv) => sv.id === anchor);
+      const to = visible.findIndex((sv) => sv.id === id);
+      if (from !== -1 && to !== -1) {
+        // A range ticks everything from the last Save ticked to this one, on screen.
+        for (const sv of visible.slice(Math.min(from, to), Math.max(from, to) + 1)) checked.add(sv.id);
+      } else if (checked.has(id)) {
+        checked.delete(id);
+      } else {
+        checked.add(id);
+      }
+      set({ checkedIds: [...checked] });
+      if (wasEmpty && checked.size > 0) analytics.libraryMultiSelectActivated();
+    },
+
+    checkAllVisible() {
+      const s = get();
+      const wasEmpty = selectCheckedSaves(s).length === 0;
+      const ids = selectVisibleSaves(s).map((sv) => sv.id);
+      set({ checkedIds: ids });
+      if (wasEmpty && ids.length > 0) analytics.libraryMultiSelectActivated();
+    },
+
+    clearChecked() {
+      checkAnchor = null;
+      set({ checkedIds: [] });
+    },
+
+    async bulkSetStatus(status) {
+      const checked = takeChecked();
+      const ids = checked.filter((sv) => sv.status !== status).map((sv) => sv.id);
+      if (ids.length === 0) {
+        const subject = checked.length === 1 ? 'That Save is' : 'Those Saves are';
+        if (checked.length > 0) get().showInfo(`${subject} already ${status}.`);
+        return;
+      }
+      const label = savesLabel(ids.length);
+      const before = await optimisticMany(
+        ids,
+        () => ({ status }),
+        () => sendBulk({ action: 'status', ids, status }),
+        `Couldn't update ${label}.`,
+      );
+      if (!before) {
+        recheck(checked.map((sv) => sv.id));
+        return;
+      }
+      analytics.libraryBulkActionPerformed(BULK_STATUS_ACTION[status], ids.length);
+      offerUndo(`${label} ${STATUS_DONE_TEXT[status]}`, () =>
+        revert(
+          before,
+          (was) => was.status ?? 'unread',
+          (was, group) => sendBulk({ action: 'status', ids: group, status: was }),
+          'status',
+        ),
+      );
+      void get().refreshCategories();
+    },
+
+    async bulkMove(categoryId) {
+      const category = get().categories.find((c) => c.id === categoryId);
+      if (!category) return;
+      const checked = takeChecked();
+      const ids = checked.filter((sv) => sv.category?.id !== categoryId).map((sv) => sv.id);
+      if (ids.length === 0) {
+        const subject = checked.length === 1 ? "It's" : "They're";
+        if (checked.length > 0) get().showInfo(`${subject} already in ${category.name}.`);
+        return;
+      }
+      const label = savesLabel(ids.length);
+      const before = await optimisticMany(
+        ids,
+        () => ({ category: { id: category.id, name: category.name } }),
+        () => sendBulk({ action: 'move', ids, category_id: categoryId }),
+        `Couldn't move ${label} to ${category.name}.`,
+      );
+      if (!before) {
+        recheck(checked.map((sv) => sv.id));
+        return;
+      }
+      analytics.libraryBulkActionPerformed('move', ids.length);
+      offerUndo(`${label} moved to ${category.name}`, () =>
+        revert(
+          before,
+          (was) => was.category?.id ?? null,
+          (was, group) => sendBulk({ action: 'move', ids: group, category_id: was }),
+          'move',
+        ),
+      );
+      void get().refreshCategories();
+    },
+
+    async bulkDelete() {
+      const checked = takeChecked();
+      if (checked.length === 0) return;
+      const ids = checked.map((sv) => sv.id);
+      const label = savesLabel(ids.length);
+      const isDeleted = await deleteWithUndo(
+        checked,
+        () => sendBulk({ action: 'delete', ids }),
+        async () => {
+          await sendBulk({ action: 'restore', ids });
+          return [];
+        },
+        { done: `${label} deleted`, failed: `Couldn't delete ${label}.` },
+      );
+      if (!isDeleted) {
+        recheck(ids);
+        return;
+      }
+      analytics.libraryBulkActionPerformed('delete', ids.length);
+      void get().refreshCategories();
     },
 
     async createCategory(name, emoji) {
@@ -872,7 +1183,8 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
       if (searchTimer) clearTimeout(searchTimer);
       searchTimer = null;
       changesDuringLoad = [];
-      lastDeleted = null;
+      pendingUndo = null;
+      checkAnchor = null;
       undoingIds.clear();
       // Sort and view are this browser's, not the person's: keep them.
       set((s) => ({ ...initialState, sort: s.sort, viewMode: s.viewMode }));
@@ -885,6 +1197,18 @@ export function selectVisibleSaves(
   s: Pick<LibraryState, 'allSaves' | 'activeCategoryId' | 'searchQuery' | 'platformFilter' | 'statusFilter'>,
 ): Save[] {
   return filterSaves(s.allSaves, s);
+}
+
+/** The ticked Saves that are on screen, in screen order: what a bulk action acts on (#22). */
+export function selectCheckedSaves(
+  s: Pick<
+    LibraryState,
+    'allSaves' | 'activeCategoryId' | 'searchQuery' | 'platformFilter' | 'statusFilter' | 'checkedIds'
+  >,
+): Save[] {
+  if (s.checkedIds.length === 0) return [];
+  const checked = new Set(s.checkedIds);
+  return selectVisibleSaves(s).filter((sv) => checked.has(sv.id));
 }
 
 /** Pro and Trial accounts see the AI's tags (#14); the same test the server uses. */

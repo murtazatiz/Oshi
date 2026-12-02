@@ -12,6 +12,8 @@ import { CategorySidebar } from '@/components/CategorySidebar';
 import { LibraryToolbar } from '@/components/LibraryToolbar';
 import { SaveCard } from '@/components/SaveCard';
 import { SavePanel } from '@/components/SavePanel';
+import { SelectionBar } from '@/components/SelectionBar';
+import { ShortcutsDialog } from '@/components/ShortcutsDialog';
 import { Toast } from '@/components/Toast';
 import type { ImportSummary } from '@/lib/addLinks';
 import analytics from '@/lib/analytics';
@@ -23,6 +25,7 @@ import { startPresence } from '@/lib/presence';
 import { startLiveUpdates } from '@/lib/realtime';
 import { signOutOfWeb } from '@/lib/session';
 import { getSupabase } from '@/lib/supabase/client';
+import { useLibraryShortcuts } from '@/lib/useLibraryShortcuts';
 import styles from './library.module.css';
 
 /**
@@ -34,6 +37,9 @@ import styles from './library.module.css';
  *
  * Clicking a card opens the reading panel (#14). The open Save is kept in the
  * address as ?save=<id>, so a reload or a shared tab reopens it.
+ *
+ * Ticking cards brings up the selection bar for bulk actions, and keyboard
+ * shortcuts cover the common moves; "?" lists them (#22).
  */
 const SAVE_PARAM = 'save';
 
@@ -52,6 +58,7 @@ export function LibraryView() {
     sort,
     viewMode,
     selectedSaveId,
+    checkedIds,
     profile,
     toast,
     loadState,
@@ -68,6 +75,7 @@ export function LibraryView() {
       sort: s.sort,
       viewMode: s.viewMode,
       selectedSaveId: s.selectedSaveId,
+      checkedIds: s.checkedIds,
       profile: s.profile,
       toast: s.toast,
       loadState: s.loadState,
@@ -85,7 +93,13 @@ export function LibraryView() {
       moveToCategory: s.moveToCategory,
       saveNote: s.saveNote,
       deleteSave: s.deleteSave,
-      undoDelete: s.undoDelete,
+      undo: s.undo,
+      toggleChecked: s.toggleChecked,
+      checkAllVisible: s.checkAllVisible,
+      clearChecked: s.clearChecked,
+      bulkSetStatus: s.bulkSetStatus,
+      bulkMove: s.bulkMove,
+      bulkDelete: s.bulkDelete,
       retrySave: s.retrySave,
       dismissToast: s.dismissToast,
       addSave: s.addSave,
@@ -111,6 +125,7 @@ export function LibraryView() {
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isSorting, setIsSorting] = useState(false);
   const [categoryDialog, setCategoryDialog] = useState<CategoryDialog>(null);
+  const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
   /** The ?save= the page was opened with, applied once the Library has loaded. */
   const initialSaveParam = useRef<string | null | undefined>(undefined);
 
@@ -206,7 +221,7 @@ export function LibraryView() {
     const id = useLibraryStore.getState().selectedSaveId;
     selectSave(null);
     // Back to the card it was opened from, for keyboard users.
-    if (id) document.querySelector<HTMLButtonElement>(`[data-save-id="${CSS.escape(id)}"] button`)?.focus();
+    if (id) document.querySelector<HTMLButtonElement>(`[data-save-id="${CSS.escape(id)}"] [data-card-open]`)?.focus();
   }, [selectSave]);
 
   // ── Finding things (#16) ────────────────────────────────────────────────
@@ -221,6 +236,22 @@ export function LibraryView() {
   const isSearching = deferredQuery.trim() !== '';
   const isFiltering = hasActiveFilters({ platformFilter, statusFilter });
   const platformsInLibrary = useMemo(() => [...new Set(allSaves.map((s) => s.platform))], [allSaves]);
+
+  // ── Many Saves at once, and shortcuts (#22) ─────────────────────────────
+  const checkedSet = useMemo(() => new Set(checkedIds), [checkedIds]);
+  // Only ticked Saves on screen count, and only they are acted on.
+  const checkedCount = useMemo(
+    () => (checkedSet.size === 0 ? 0 : visibleSaves.filter((s) => checkedSet.has(s.id)).length),
+    [visibleSaves, checkedSet],
+  );
+  const isSelecting = checkedCount > 0;
+  const { toggleChecked } = actions;
+  const handleToggleCheck = useCallback(
+    (id: string, range: boolean) => toggleChecked(id, { range }),
+    [toggleChecked],
+  );
+  const showShortcuts = useCallback(() => setIsShortcutsOpen(true), []);
+  useLibraryShortcuts({ isEnabled: loadState === 'ready', onShowHelp: showShortcuts });
 
   const handleSort = useCallback(
     async (next: typeof sort) => {
@@ -251,7 +282,11 @@ export function LibraryView() {
   }
 
   return (
-    <div className={styles.shell} data-panel-open={selectedSave ? true : undefined}>
+    <div
+      className={styles.shell}
+      data-panel-open={selectedSave ? true : undefined}
+      data-selecting={isSelecting || undefined}
+    >
       <header className={styles.header}>
         <p className={styles.wordmark}>Oshi</p>
         <div className={styles.account}>
@@ -279,13 +314,22 @@ export function LibraryView() {
             You&apos;re offline. Your Library will catch up when you&apos;re back online.
           </p>
         )}
-        {toast && (
-          <Toast
-            key={toast.id}
-            toast={toast}
-            onUndo={() => void actions.undoDelete()}
-            onDismiss={actions.dismissToast}
+        {isSelecting && (
+          <SelectionBar
+            count={checkedCount}
+            visibleCount={visibleSaves.length}
+            categories={categories}
+            isOnline={isOnline}
+            onSelectAll={actions.checkAllVisible}
+            onClear={actions.clearChecked}
+            onDone={() => void actions.bulkSetStatus('done')}
+            onSkip={() => void actions.bulkSetStatus('skipped')}
+            onMove={(categoryId) => void actions.bulkMove(categoryId)}
+            onDelete={() => void actions.bulkDelete()}
           />
+        )}
+        {toast && (
+          <Toast key={toast.id} toast={toast} onUndo={() => void actions.undo()} onDismiss={actions.dismissToast} />
         )}
       </div>
 
@@ -318,10 +362,20 @@ export function LibraryView() {
             )}
           </h1>
           {loadState === 'ready' && allSaves.length > 0 && (
-            <p className={styles.resultCount} role="status">
-              {visibleSaves.length === 1 ? '1 save' : `${visibleSaves.length} saves`}
-              {isSearching && ' in every Category'}
-            </p>
+            <div className={styles.headingMeta}>
+              <p className={styles.resultCount} role="status">
+                {visibleSaves.length === 1 ? '1 save' : `${visibleSaves.length} saves`}
+                {isSearching && ' in every Category'}
+              </p>
+              <button
+                type="button"
+                className={styles.shortcutsButton}
+                onClick={showShortcuts}
+                title="Keyboard shortcuts (?)"
+              >
+                <KeyboardIcon /> Shortcuts
+              </button>
+            </div>
           )}
         </div>
 
@@ -413,13 +467,16 @@ export function LibraryView() {
         )}
 
         {loadState === 'ready' && visibleSaves.length > 0 && (
-          <ul className={styles.grid} data-view={viewMode} aria-label="Saves">
+          <ul className={styles.grid} data-view={viewMode} data-save-list="" aria-label="Saves">
             {visibleSaves.map((save) => (
               <li key={save.id}>
                 <SaveCard
                   save={save}
                   isSelected={save.id === selectedSaveId}
                   onOpen={selectSave}
+                  isChecked={checkedSet.has(save.id)}
+                  isSelecting={isSelecting}
+                  onToggleCheck={handleToggleCheck}
                   searchQuery={deferredQuery}
                   variant={viewMode}
                 />
@@ -490,6 +547,8 @@ export function LibraryView() {
         />
       )}
 
+      {isShortcutsOpen && <ShortcutsDialog onClose={() => setIsShortcutsOpen(false)} />}
+
       {profile?.account_deleted_at && (
         <AccountRestorePrompt
           purgeAfter={profile.purge_after}
@@ -528,6 +587,20 @@ function writeSaveParam(id: string | null): void {
   if (id) url.searchParams.set(SAVE_PARAM, id);
   else url.searchParams.delete(SAVE_PARAM);
   window.history.replaceState(window.history.state, '', url);
+}
+
+function KeyboardIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+      <rect x="1" y="3.5" width="14" height="9" rx="2" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <path
+        d="M4 6.5h.01M6.67 6.5h.01M9.33 6.5h.01M12 6.5h.01M5 9.5h6"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
 }
 
 function SkeletonGrid() {

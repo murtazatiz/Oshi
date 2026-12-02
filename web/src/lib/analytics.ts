@@ -202,6 +202,8 @@ type AnalyticsEvent =
   | 'library_sort_changed'
   | 'library_view_mode_toggled'
   | 'library_category_tab_changed'
+  | 'library_multi_select_activated'
+  | 'library_bulk_action_performed'
   | 'undo_action_used'
   | 'paywall_viewed'
   | 'settings_analytics_opted_in'
@@ -247,7 +249,11 @@ const analytics = {
   librarySortChanged: (sort: string) => track('library_sort_changed', { sort }),
   libraryViewModeToggled: (mode: 'grid' | 'list') => track('library_view_mode_toggled', { mode }),
   libraryCategoryTabChanged: (category: string) => track('library_category_tab_changed', { category }),
-  undoActionUsed: (action: 'delete') => track('undo_action_used', { action }),
+  libraryMultiSelectActivated: () => track('library_multi_select_activated'),
+  /** The phone's action names: done, skip, move, delete (#22). */
+  libraryBulkActionPerformed: (action: 'done' | 'skip' | 'unread' | 'move' | 'delete', count: number) =>
+    track('library_bulk_action_performed', { action, count }),
+  undoActionUsed: (action: 'delete' | 'status' | 'move') => track('undo_action_used', { action }),
 
   paywallViewed: (trigger: PaywallTrigger) => track('paywall_viewed', { trigger }),
 

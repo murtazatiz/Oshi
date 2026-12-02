@@ -289,6 +289,17 @@ offline queue.
   (search ignores the open Category). Filtering is in memory; a sort change
   re-fetches `GET /saves?sort=`. Sort and view are Device preferences in
   `localStorage`, never sent to the server.
+- **Many Saves at once** (#22): a card's tick box (`SaveCard`), Shift-click
+  ranges, Ctrl/⌘-click, and `components/SelectionBar.tsx` (Select all, Done,
+  Skip, Move to…, Delete). The store's `checkedIds` are separate from the
+  panel's `selectedSaveId`, and only ticked Saves **on screen** count (see
+  `selectCheckedSaves`). Each bulk action is one `POST /saves/bulk`; the
+  toast's Undo (`undo()`, tied to that toast) puts the whole batch back.
+  Single deletes use the same undo path (`deleteWithUndo`).
+- **Keyboard shortcuts** (`lib/useLibraryShortcuts.ts`, overlay in
+  `components/ShortcutsDialog.tsx`): `/`, `j`/`k` (+ arrows from a card), `o`,
+  Esc, `d`, `s`, `x`, `z`, `?`. Never while typing, with Ctrl/⌘/Alt, or with a
+  dialog or menu open. Add a shortcut to `SHORTCUTS` so the overlay lists it.
 - **Categories** (`components/CategorySidebar.tsx`, `CategoryMenu.tsx`,
   `CategoryDialogs.tsx`, rules in `lib/categoryRules.ts`): new, edit, reorder,
   delete from the sidebar's ⋯ menu. "Other" keeps its name and can't be
@@ -335,7 +346,9 @@ offline queue.
 - **auth**: `POST /auth/signup`, `/signin`, `/reset-password`, + 2 more
 - **saves**: `GET /saves`, `GET /saves/check-duplicate` (registered before `/:id`),
   `GET /saves/:id`, `POST /saves`, `PATCH /saves/:id`, `DELETE /saves/:id`,
-  `POST /saves/:id/restore` (undo a soft delete), `POST /saves/:id/retry`
+  `POST /saves/:id/restore` (undo a soft delete), `POST /saves/:id/retry`,
+  `POST /saves/bulk` (status / move / delete / restore for up to 500 ids; the
+  web's multi-select and its undo)
 - **categories**: `GET`, `POST`, `PATCH /:id`, `DELETE /:id` (deletes move saves to "Other")
 - **engagement**: `POST /engagement/signal` (feeds the AI smart-sort)
 - **users**: `GET /users/me`, `PATCH /users/me`, `POST /users/avatar`, `DELETE /users/me`,

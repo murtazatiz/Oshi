@@ -434,6 +434,92 @@ router.post(
 );
 
 // ─────────────────────────────────────────────────────────────────────────────
+// POST /saves/bulk — one change to many Saves (#22, API contract §3)
+//
+// The web app's multi-select: mark Done / Skipped / Unread, move, delete, and
+// the undo of each (status and move back, restore). One request instead of
+// one per Save, so a big selection stays well inside the 120/min limit and
+// lands in one go. Same rules as the single-Save routes: status sets or
+// clears done_at / skipped_at, delete is soft, restore clears deleted_at.
+// Ids that aren't the person's, or aren't in the right state (already deleted,
+// not deleted), are skipped; the response lists the ones it changed.
+// ─────────────────────────────────────────────────────────────────────────────
+const BULK_MAX = 500;
+const BulkIds = z.array(z.string().uuid()).min(1).max(BULK_MAX);
+const BulkSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('status'), ids: BulkIds, status: z.enum(['unread', 'done', 'skipped']) }),
+  z.object({ action: z.literal('move'), ids: BulkIds, category_id: z.string().uuid().nullable() }),
+  z.object({ action: z.literal('delete'), ids: BulkIds }),
+  z.object({ action: z.literal('restore'), ids: BulkIds }),
+]);
+
+/** The status fields a status change writes, as PATCH /saves/:id does. */
+function statusData(status: 'unread' | 'done' | 'skipped'): Prisma.SaveUpdateManyMutationInput {
+  const now = new Date();
+  if (status === 'done') return { status, doneAt: now, skippedAt: null };
+  if (status === 'skipped') return { status, skippedAt: now, doneAt: null };
+  return { status, doneAt: null, skippedAt: null };
+}
+
+router.post(
+  '/bulk',
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const parsed = BulkSchema.safeParse(req.body);
+      if (!parsed.success) {
+        next(Errors.validation(parsed.error.flatten()));
+        return;
+      }
+      const body = parsed.data;
+      const ids = [...new Set(body.ids)];
+      const isRestore = body.action === 'restore';
+
+      if (body.action === 'move' && body.category_id !== null) {
+        const cat = await prisma.category.findFirst({
+          where: { id: body.category_id, userId: req.userId },
+          select: { id: true },
+        });
+        if (!cat) {
+          next(Errors.notFound('Category'));
+          return;
+        }
+      }
+
+      // Only the person's own Saves, in the state this action needs.
+      const targets = await prisma.save.findMany({
+        where: { id: { in: ids }, userId: req.userId, deletedAt: isRestore ? { not: null } : null },
+        select: { id: true, categoryId: true },
+      });
+      const targetIds = targets.map((t) => t.id);
+      if (targetIds.length === 0) {
+        res.json({ ids: [] });
+        return;
+      }
+
+      let data: Prisma.SaveUpdateManyMutationInput | Prisma.SaveUncheckedUpdateManyInput;
+      if (body.action === 'status') data = statusData(body.status);
+      else if (body.action === 'move') data = { categoryId: body.category_id };
+      else if (body.action === 'delete') data = { deletedAt: new Date() };
+      else data = { deletedAt: null };
+
+      await prisma.save.updateMany({
+        where: { id: { in: targetIds }, userId: req.userId, deletedAt: isRestore ? { not: null } : null },
+        data,
+      });
+
+      // Every Category whose ranking changed, as the single routes do (PRD §3.2.2).
+      const categories = new Set<string | null>(targets.map((t) => t.categoryId));
+      if (body.action === 'move') categories.add(body.category_id);
+      await invalidateSmartSortCache(req.userId, ...categories);
+
+      res.json({ ids: targetIds });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// ─────────────────────────────────────────────────────────────────────────────
 // GET /saves/:id — full save detail
 // ─────────────────────────────────────────────────────────────────────────────
 router.get(

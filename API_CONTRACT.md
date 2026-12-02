@@ -70,6 +70,15 @@ Soft delete: sets saves.deleted_at = NOW(). Record excluded from all GET queries
 POST /saves/:id/restore
 Response 200: full restored save object.
 Clears deleted_at on a soft-deleted save (the undo path). Status and done/skipped timestamps are untouched by delete, so the save comes back exactly as it was. 404 if the save is not deleted, not owned, or already purged. (Added 2026-09-18 — undo-after-delete previously had no working server path, since PATCH filters deleted rows.) Clients send it only after their DELETE has finished: a restore that overtakes the delete finds nothing to restore (the web app waits for it, 2026-12-02, #14).
+POST /saves/bulk
+One change to many saves at once: the web app's multi-select and the undo of each bulk action (added 2026-12-02, #22). Registered before /saves/:id.
+Request, one of:
+{ "action": "status", "ids": ["uuid", …], "status": "done" }   // 'unread', 'done' or 'skipped'
+{ "action": "move", "ids": ["uuid", …], "category_id": "uuid" }   // null: no category (undoing a move of a save that had none)
+{ "action": "delete", "ids": ["uuid", …] }
+{ "action": "restore", "ids": ["uuid", …] }
+Response 200: { "ids": ["uuid", …] } — the saves actually changed.
+ids: 1 to 500 UUIDs; repeats are ignored. The same rules as the single-save routes: status sets done_at / skipped_at as PATCH does (unread clears both); delete is a soft delete; restore clears deleted_at and, like POST /saves/:id/restore, should be sent only after the delete has finished. Ids that aren't the person's, or aren't in the state the action needs (already deleted for status/move/delete, not deleted for restore), are skipped rather than failing the request. 400 VALIDATION_ERROR for a bad body; 404 NOT_FOUND when move names a category that isn't the person's. Each changed row reaches other devices through Realtime as a normal saves UPDATE (§8), so the phone app needs nothing new. Smart-sort caches of every category involved are invalidated. One request instead of one per save, so a large selection stays inside the 120-a-minute limit. Undo of a status change or a move sends one request per earlier value (a batch can mix statuses or categories).
 4. Categories Endpoints
 GET /categories
 Response 200:

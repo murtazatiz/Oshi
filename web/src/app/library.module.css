@@ -44,6 +44,38 @@
   white-space: nowrap;
 }
 
+.addButton {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  font: var(--text-body-small);
+  font-weight: 700;
+  min-height: 36px;
+  padding: 0 var(--space-md);
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.addButton > span {
+  font-size: 18px;
+  line-height: 1;
+}
+
+.addButton:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.addButton:focus-visible,
+.signOut:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
 .signOut {
   font: var(--text-body-small);
   font-weight: 600;

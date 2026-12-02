@@ -18,6 +18,7 @@
  * message (ADR-0002's spirit: never lose what's on screen).
  */
 import { create } from 'zustand';
+import type { AddOutcome } from './addLinks';
 import { api, ApiError } from './api';
 import type {
   Category,
@@ -31,9 +32,10 @@ import type {
 
 export type LoadState = 'loading' | 'ready' | 'error';
 
-/** The message at the bottom of the screen: an undo offer or an error. */
+/** The message at the bottom of the screen: an undo offer, news, or an error. */
 export type Toast =
   | { kind: 'undo'; id: number; message: string; saveId: string }
+  | { kind: 'info'; id: number; message: string }
   | { kind: 'error'; id: number; message: string };
 
 export interface LibraryState {
@@ -67,6 +69,9 @@ interface LibraryActions {
   setOnline: (isOnline: boolean) => void;
 
   // The person's own actions (optimistic, rolled back on failure)
+  /** POST /saves (#15). The new Save goes on top; the AI fills it in live. */
+  addSave: (url: string) => Promise<AddOutcome>;
+  showInfo: (message: string) => void;
   setStatus: (id: string, status: SaveStatus) => Promise<void>;
   moveToCategory: (id: string, categoryId: string) => Promise<void>;
   /** Resolves false when the note couldn't be saved (the panel keeps the text). */
@@ -256,6 +261,39 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
 
     setOnline(isOnline) {
       set({ isOnline });
+    },
+
+    async addSave(url) {
+      try {
+        const res = await api<Save & { duplicate?: boolean }>('/saves', {
+          method: 'POST',
+          body: { url, source_app: 'web' },
+        });
+        const { duplicate, ...save } = res;
+        get().upsertSave(save);
+        if (duplicate) return { kind: 'duplicate', saveId: save.id };
+        // Counted towards the month here too, so "saves left" stays right (PRD §8.1).
+        const profile = get().profile;
+        if (profile) set({ profile: { ...profile, items_saved_this_month: profile.items_saved_this_month + 1 } });
+        return { kind: 'added', saveId: save.id };
+      } catch (err) {
+        if (err instanceof ApiError) {
+          if (err.code === 'SAVE_LIMIT_REACHED' || err.code === 'CATEGORY_LIMIT_REACHED') {
+            return { kind: 'limit', code: err.code, message: err.message };
+          }
+          if (err.code === 'RATE_LIMITED') return { kind: 'rate-limited' };
+          if (err.isNetworkError) {
+            return { kind: 'failed', message: "Couldn't reach Oshi. Check your connection and try again." };
+          }
+          if (err.code === 'VALIDATION_ERROR') return { kind: 'failed', message: "That link doesn't look right." };
+        }
+        return { kind: 'failed', message: "Couldn't save the link. Please try again." };
+      }
+    },
+
+    showInfo(message) {
+      toastCounter += 1;
+      set({ toast: { kind: 'info', id: toastCounter, message } });
     },
 
     async setStatus(id, status) {

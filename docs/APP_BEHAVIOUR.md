@@ -101,6 +101,16 @@ Clicking a card in the web Library opens `web/src/components/SavePanel.tsx` besi
 
 Actions are optimistic and live in `libraryStore`: `setStatus` (PATCH, then a `done`/`skipped` signal), `moveToCategory`, `saveNote` (the panel sends it 800 ms after the last keystroke, or at once on blur, close, switching Save or delete), `deleteSave` + `undoDelete` (5 s toast), and `retrySave` (`POST /saves/:id/retry`; Realtime then brings processing → complete). A failure puts back exactly the fields it changed and shows a plain message in the toast; a note that fails keeps its text in the box with **Try again** instead. Undo puts the Save back at its old position at once, waits for the DELETE to finish, then calls `POST /saves/:id/restore`; Realtime's echo of the delete is ignored for that id while the undo is in flight, so the card doesn't flicker. Every successful action re-reads `GET /categories` for counts (a device's own Realtime echo doesn't change anything locally, so it doesn't trigger a count refresh). If the open Save is deleted on another device the panel closes. Offline, the panel's controls are disabled.
 
+### 3.4 Adding links on the web (#15)
+
+**Add links** in the web header opens `web/src/components/AddLinksDialog.tsx` (a native modal `<dialog>`) with three tabs. All three go through `POST /saves` (`libraryStore.addSave`), so the server's queue → worker → OpenAI pipeline sorts and summarises a web link exactly like one shared from the phone, choosing from the person's own Categories (ADR-0003). The new Save goes on top of All saves at once and fills in live.
+
+- **One link**: a bare address gets `https://` added; otherwise the text is sent as typed, because the server spots duplicates by comparing it. A duplicate says "already in your Library" with **Open it**.
+- **Several links**: any word starting `http(s)://` or `www.` on any line counts (each link once); other lines are counted as skipped.
+- **Bookmarks file**: the "Netscape bookmark" HTML that Chrome, Edge, Firefox and Safari all export, parsed with `DOMParser` (`lib/addLinks.ts parseBookmarksFile`). Only http(s) links, each once, with their folder path; ones already in the Library are marked and start unticked. Filter, Select all/none (of the filtered list), drag-and-drop or Choose a file.
+
+Batches (`saveLinks`) send one link at a time, at least 300 ms apart and at most 50 a minute (the server allows 60), pause 20 s and retry the same link on `RATE_LIMITED` (up to 3 times), and stop at the first Free-plan limit refusal. **Stop** finishes the link in flight. The summary counts saved, already saved, failed (listed, with a retry for just those) and not saved because of a limit or Stop. On the Free plan the dialog shows the saves left this month from `GET /users/me` (phone and web together), updated after each save and re-read after a batch.
+
 ## 4. Realtime
 
 `services/realtime.ts` (ADR-0013) owns one app-global channel, `library-sync:<userId>`, with `postgres_changes` on `saves` and `categories` (insert, update, delete; inserts and updates filtered to the person's `user_id`, deletes unfiltered because Supabase can't filter them). Each event becomes one savesStore call, which re-derives the visible list once (ADR-0012):
@@ -186,4 +196,4 @@ Root gate: `Main` renders only when `session !== null` **AND** `onboardingStore.
 | 1.5 | 2026-11-24 04:48 | Account restore, profile kept on refresh, per-category reminders, notification tap routing and open logging. |
 | 1.6 | 2026-11-24 16:23 | Banner audiences (ADR-0023), downgraded save block, server-side analytics. |
 | 1.7 | 2026-11-30 13:30 | Search covers notes and every category, highlights title matches, has a no-results state (FIX-20261130-02). |
-| 1.8 | 2026-12-02 | Web reading panel (§3.3, #14). |
+| 1.8 | 2026-12-02 | Web reading panel (§3.3, #14) and adding links on the web (§3.4, #15). |

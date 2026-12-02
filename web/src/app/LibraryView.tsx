@@ -3,11 +3,14 @@
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
+import { AddLinksDialog } from '@/components/AddLinksDialog';
 import { CategorySidebar } from '@/components/CategorySidebar';
 import { SaveCard } from '@/components/SaveCard';
 import { SavePanel } from '@/components/SavePanel';
 import { Toast } from '@/components/Toast';
+import type { ImportSummary } from '@/lib/addLinks';
 import { hasProFeatures, selectVisibleSaves, useLibraryStore } from '@/lib/libraryStore';
+import { FREE_MONTHLY_SAVE_LIMIT } from '@/lib/limits';
 import { startLiveUpdates } from '@/lib/realtime';
 import { getSupabase } from '@/lib/supabase/client';
 import styles from './library.module.css';
@@ -62,12 +65,16 @@ export function LibraryView() {
       undoDelete: s.undoDelete,
       retrySave: s.retrySave,
       dismissToast: s.dismissToast,
+      addSave: s.addSave,
+      showInfo: s.showInfo,
+      refreshCategories: s.refreshCategories,
       reset: s.reset,
     })),
   );
   const { load, loadProfile, selectSave, reset } = actions;
   const [email, setEmail] = useState<string | null>(null);
   const [isSigningOut, setIsSigningOut] = useState(false);
+  const [isAddOpen, setIsAddOpen] = useState(false);
   /** The ?save= the page was opened with, applied once the Library has loaded. */
   const initialSaveParam = useRef<string | null | undefined>(undefined);
 
@@ -114,6 +121,38 @@ export function LibraryView() {
     if (selectedSaveId && loadState === 'ready' && !selectedSave) selectSave(null);
   }, [selectedSaveId, selectedSave, loadState, selectSave]);
 
+  // ── Adding links (#15) ──────────────────────────────────────────────────
+  const savedUrls = useMemo(() => new Set(allSaves.map((s) => s.url)), [allSaves]);
+  const freeSavesLeft =
+    profile && !hasProFeatures(profile)
+      ? Math.max(0, FREE_MONTHLY_SAVE_LIMIT - profile.items_saved_this_month)
+      : null;
+
+  const handleAdded = useCallback(() => {
+    setIsAddOpen(false);
+    // New Saves start in "Other" at the top of All saves until the AI sorts them.
+    actions.setActiveCategory(null);
+    actions.showInfo("Saved. Oshi's AI is sorting it now.");
+    void actions.refreshCategories();
+  }, [actions]);
+
+  const handleBatchFinished = useCallback(
+    (summary: ImportSummary) => {
+      if (summary.added > 0) actions.setActiveCategory(null);
+      void actions.refreshCategories();
+      void loadProfile(); // The server's count of this month's saves
+    },
+    [actions, loadProfile],
+  );
+
+  const openExistingSave = useCallback(
+    (id: string) => {
+      setIsAddOpen(false);
+      selectSave(id);
+    },
+    [selectSave],
+  );
+
   const closePanel = useCallback(() => {
     const id = useLibraryStore.getState().selectedSaveId;
     selectSave(null);
@@ -143,6 +182,14 @@ export function LibraryView() {
       <header className={styles.header}>
         <p className={styles.wordmark}>Oshi</p>
         <div className={styles.account}>
+          <button
+            type="button"
+            className={styles.addButton}
+            onClick={() => setIsAddOpen(true)}
+            disabled={loadState !== 'ready'}
+          >
+            <span aria-hidden="true">+</span> Add links
+          </button>
           {email && <span className={styles.email}>{email}</span>}
           <button type="button" className={styles.signOut} onClick={() => void handleSignOut()} disabled={isSigningOut}>
             {isSigningOut ? 'Signing out…' : 'Sign out'}
@@ -213,8 +260,12 @@ export function LibraryView() {
               <>
                 <p className={styles.emptyTitle}>No saves yet</p>
                 <p className={styles.emptyText}>
-                  Share a link into the Oshi phone app and it will appear here, sorted by AI.
+                  Add a link here, or share one from the Oshi phone app. Oshi&apos;s AI sorts each one into a
+                  Category and writes a summary.
                 </p>
+                <button type="button" className={styles.primaryButton} onClick={() => setIsAddOpen(true)}>
+                  Add links
+                </button>
               </>
             ) : (
               <>
@@ -235,6 +286,19 @@ export function LibraryView() {
           </ul>
         )}
       </main>
+
+      {isAddOpen && (
+        <AddLinksDialog
+          isOnline={isOnline}
+          freeSavesLeft={freeSavesLeft}
+          savedUrls={savedUrls}
+          addSave={actions.addSave}
+          onClose={() => setIsAddOpen(false)}
+          onAdded={handleAdded}
+          onBatchFinished={handleBatchFinished}
+          onOpenSave={openExistingSave}
+        />
+      )}
 
       {selectedSave && (
         <SavePanel

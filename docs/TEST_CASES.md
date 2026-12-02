@@ -236,6 +236,11 @@ Run against the web app (`cd web && npm run dev`, with `web/.env.local` pointing
 | TC-WEB-14 | P0 | e2e | Delete and undo (#14) | Delete a Save from the panel, click **Undo** in the message at the bottom. Delete another and let the message go (5 seconds). Check the phone, then reload the web | Delete closes the panel and removes the card at once. Undo puts it back in the same place, exactly as it was (status, Category, note), on both apps. Without undo it stays deleted on both apps and after a reload |
 | TC-WEB-15 | P1 | web | Failed action rolls back (#14) | In DevTools → Network, block the request URL pattern `*/saves/*` (or go offline just after clicking). Mark a Save Done, move it, edit its note, delete it | Each change shows, then goes back, with a plain message ("Couldn't update this Save. Please try again." / "…Check your connection and try again."). A note that couldn't be saved stays in the box with "Your text is still here" and **Try again**. While the browser is fully offline, the panel's controls are disabled and say changes are paused |
 | TC-WEB-16 | P1 | e2e | Retry a failed Save (#14) | Open a Save showing "Couldn't process this link" (save an unreachable URL from the phone, then fix the cause). Click **Try again** in the panel | `POST /saves/:id/retry` → the panel shows "Sorting with AI…", then a fresh title, summary and Category without a reload; the phone updates too |
+| TC-WEB-18 | P0 | e2e | Add one link (#15) | **Add links** → One link: paste a YouTube link, Save. Then type a bare `example.com/some-article`. Create a custom Category (e.g. "Gardening") and add a link that clearly fits it | Each Save is on top of All saves at once with "Sorting with AI…", then gets an AI Category, title and summary without a refresh, within about 30 s on Free and 5 s on Pro/Trial. The bare address is saved as `https://example.com/some-article`. The gardening link goes into the custom Category. The phone shows all three |
+| TC-WEB-19 | P0 | e2e | Duplicate link (#15) | Add a link already saved on the phone, exactly as the phone saved it | "That link is already in your Library." with **Open it**, which opens it in the reading panel. No new Save; the monthly count doesn't change |
+| TC-WEB-20 | P0 | e2e | Free limits shared with the phone (#15) | Free account: save links on the phone until the count is 18 (`GET /users/me` `items_saved_this_month`). On the web, Several links: paste 5 new links. Then try one more with One link. Separately, a Free account holding 5 custom Categories adds a link | The dialog said "2 of 20 saves left". 2 are saved, then it stops (no more `POST /saves`), and the summary says 3 were not saved because the monthly limit was reached, with when it resets. The single link gets the same message. The 5-Category account is told it has more than 3 custom Categories and to delete some or upgrade |
+| TC-WEB-21 | P1 | web | Several links (#15) | Paste 6 lines: 3 new links, one already saved, one line of plain text, and one link to a site that's down. Save. Then paste 60 links on a Pro account and press Stop part-way | Live count "5 links found. 1 line without a link will be skipped." Summary: 3 saved, 1 already in your Library, 1 couldn't be saved (listed, with **Try it again**). The 60-link batch never gets a 429 from the server; if it would, it pauses ("Pausing for a moment…") and carries on. Stop ends it after the link in flight, and the summary says how many weren't saved. Close and Esc don't work mid-batch |
+| TC-WEB-22 | P1 | web | Bookmarks file from each browser (#15) | Export bookmarks from Chrome (or Edge), Firefox and Safari. Load each on the Bookmarks file tab (once by Choose a file, once by drag-and-drop). Filter, Select none, tick two, Save | Every http(s) bookmark is listed once with its folder (e.g. "Bookmarks bar / Recipes"); bookmarklets and Firefox's "Recent Tags" style entries are left out; ones already in the Library say "Already saved" and start unticked. Select all/none act on the filtered list only. Only the ticked links are saved. A file that isn't a bookmarks export says so |
 | TC-WEB-17 | P1 | web | Panel on narrower windows (#14) | Open a Save at 1280px wide, then resize to ~900px and ~390px. At 900px click the dimmed grid | 1280: the panel sits beside the grid and the grid narrows. 900: it covers the grid with a dimmed backdrop; clicking the backdrop closes it. 390: it fills the width. No horizontal scrolling at any size; light and dark both readable |
 
 ## 19 · Sync
@@ -276,10 +281,10 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 | Appearance 15 | 2 | all |
 | Data retention 16 | 2 | J12 |
 | Analytics 17 | 2 | — |
-| Web app 18 | 17 | — |
+| Web app 18 | 22 | — |
 | Sync 19 | 9 | — |
 
-**Total: 123 cases (P0: 48 · P1: 67 · P2: 8 — plus the P0 gate, so 49 P0 rows in all).**
+**Total: 128 cases (P0: 51 · P1: 69 · P2: 8 — plus the P0 gate, so 52 P0 rows in all).**
 
 > Paywall wiring landed 2026-11-23 (FIX-20261123-01); TC-SUB-01 is no longer known-blocked.
 >
@@ -291,7 +296,7 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 |-------------|------------|--------|
 | 1.0 | 2026-09-18 17:33 | Initial catalogue: 64 cases across 15 areas. |
 | 1.1 | 2026-09-18 18:30 | +4 regression cases for the wave-2 fixes (AUTH-07, LIB-09, SORT-05, CAT-05); AUTH-01/03, ACT-03, NOTIF-03 sharpened; paywall known-blocked note. |
-| 2.0 | 2026-12-02 | Web app tickets #9–#14: new §18 Web app (WEB-01…17, including the reading panel WEB-12…17) and §19 Sync, +AUTH-11, ENG-02 rewritten, +ENG-03/04, gate covers the web build. |
+| 2.0 | 2026-12-02 | Web app tickets #9–#15: new §18 Web app (WEB-01…22, including the reading panel WEB-12…17 and adding links WEB-18…22) and §19 Sync, +AUTH-11, ENG-02 rewritten, +ENG-03/04, gate covers the web build. |
 | 1.9 | 2026-11-30 13:30 | LIB-03 rewritten for PRD §3.3.8 search: notes, all categories, highlight, no-results. |
 | 1.8 | 2026-11-30 10:30 | +AUTH-10 (Google sign-in: first time, returning, cancelled). |
 | 1.7 | 2026-11-24 16:47 | Corrected the priority split, which had been mis-tallied since v1.0 (per-section counts were right). The P0 run can now be driven by `scripts/first-deploy-wizard.sh`, which records to `docs/test-runs/`. |

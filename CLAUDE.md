@@ -279,6 +279,11 @@ offline queue.
 - **Reading panel** (`components/SavePanel.tsx`): opens beside the grid; the open
   Save is `?save=<id>` in the address. Opening sends one `opened` signal (from
   `selectSave`, never from a render). Tags show for Pro/Trial only (`hasProFeatures`).
+- **Adding links** (`components/AddLinksDialog.tsx`, `lib/addLinks.ts`): one link,
+  several, or a bookmarks file, all through `POST /saves` (the server's AI sorts
+  them). Batches go one at a time under the rate limit and stop at the first
+  Free-plan limit. Free limits are mirrored in `lib/limits.ts`; keep them in step
+  with `backend/src/constants/limits.ts`.
 - **Live Sync:** `lib/realtime.ts` follows the same rules as the phone's
   `services/realtime.ts` (channel `library-sync:<userId>`, API contract §8).
   It also reloads when the channel rejoins, when the tab becomes visible after

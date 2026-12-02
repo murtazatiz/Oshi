@@ -44,6 +44,7 @@ Response 201:
 { "id": "uuid", "url": "https://www.instagram.com/reel/ABC123/",   "platform": "instagram", "processing_status": "pending",   "saved_at": "2026-02-14T19:30:00Z", "category": { "id": "uuid", "name": "Other" } }
 Free users who hold more than 3 custom categories (e.g. after a downgrade) get 403 CATEGORY_LIMIT_REACHED until they're back within the limit (PRD §3.7.4, added 2026-11-24). Backend immediately increments users.items_saved_this_month. If this exceeds 20 for free users, returns 403 SAVE_LIMIT_REACHED before creating the record.
 Duplicate check: if URL already exists for this user, return 200 with existing save + field 'duplicate': true.
+The URL is compared as sent, so clients send it as the person gave it (the web app only adds https:// to a bare address). source_app is accepted and not stored; the web app sends "web". Clients adding many links (the phone's Import screen, the web's Add links) send them one at a time, stay under the 60-a-minute POST /saves limit (the web paces itself at 50 a minute, and on 429 RATE_LIMITED waits 20 s and tries the same link again), and stop at the first SAVE_LIMIT_REACHED or CATEGORY_LIMIT_REACHED, since every later link would be refused too. (Added 2026-12-02, #15.)
 GET /saves
 Query parameters:
 Parameter	Type & Description

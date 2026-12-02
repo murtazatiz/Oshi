@@ -115,14 +115,16 @@ export function SavePanel({
     if (!isNoteDirty.current) setNote(save.user_note ?? '');
   }, [save.user_note]);
 
-  // Esc closes, from anywhere on the page.
+  // Esc closes, from anywhere on the page except an open dialog (which Esc closes instead).
   const close = useCallback(() => {
     void flushNote();
     onClose();
   }, [flushNote, onClose]);
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent): void {
-      if (event.key === 'Escape' && !event.defaultPrevented) close();
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (event.target instanceof Element && event.target.closest('dialog')) return;
+      close();
     }
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);

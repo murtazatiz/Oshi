@@ -66,22 +66,38 @@ export async function currentStreak(userId: string, now: Date = new Date()): Pro
   return user ? displayedStreak(user, now) : 0;
 }
 
+/** What an 'opened' signal did to the Streak. */
+export interface OpenedDayResult {
+  /** The Streak after this signal */
+  streakCount: number;
+  /**
+   * True only for the first opened Save of a local day: the one that moved the
+   * Streak on (or started it again). The apps celebrate a milestone only then,
+   * so a milestone reached on one device isn't celebrated again on the other.
+   */
+  isNewDay: boolean;
+}
+
 /**
  * Count `now`'s local day as a day with an opened Save and return the new Streak:
  * the same day changes nothing, the next day adds 1, and any later day starts
  * again at 1.
  *
- * It's one UPDATE, so simultaneous signals (phone and web, two tabs) can't
- * double-count: Postgres re-evaluates the second against the first's result.
- * The last opened day never moves backwards (a time-zone change westwards).
+ * It's one statement, so simultaneous signals (phone and web, two tabs) can't
+ * double-count: the row is locked first (FOR UPDATE), so the second sees the
+ * first's result, adds nothing and isn't a new day. The last opened day never
+ * moves backwards (a time-zone change westwards).
  */
-export async function recordOpenedDay(userId: string, now: Date = new Date()): Promise<number> {
+export async function recordOpenedDay(userId: string, now: Date = new Date()): Promise<OpenedDayResult> {
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { timezone: true } });
-  if (!user) return 0;
+  if (!user) return { streakCount: 0, isNewDay: false };
 
   const today = localDate(user.timezone, now);
   const yesterday = previousDate(today);
-  const rows = await prisma.$queryRaw<Array<{ streak_count: number }>>`
+  const rows = await prisma.$queryRaw<Array<{ streak_count: number; is_new_day: boolean }>>`
+    WITH before AS (
+      SELECT streak_last_engaged_date AS last_day FROM users WHERE id = ${userId}::uuid FOR UPDATE
+    )
     UPDATE users SET
       streak_count = CASE
         WHEN streak_last_engaged_date >= ${today}::date THEN GREATEST(streak_count, 1)
@@ -89,7 +105,9 @@ export async function recordOpenedDay(userId: string, now: Date = new Date()): P
         ELSE 1
       END,
       streak_last_engaged_date = GREATEST(streak_last_engaged_date, ${today}::date)
+    FROM before
     WHERE id = ${userId}::uuid
-    RETURNING streak_count`;
-  return rows[0]?.streak_count ?? 0;
+    RETURNING streak_count, (before.last_day IS NULL OR before.last_day < ${today}::date) AS is_new_day`;
+  const row = rows[0];
+  return { streakCount: row?.streak_count ?? 0, isNewDay: row?.is_new_day ?? false };
 }

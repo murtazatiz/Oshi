@@ -1,0 +1,150 @@
+/* A full-window layer: confetti falls behind the card, over the dimmed page. */
+.overlay {
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: var(--space-md);
+  border: none;
+  background: transparent;
+  color: var(--color-text-primary);
+  overflow: hidden;
+}
+
+.overlay[open] {
+  display: grid;
+  place-items: center;
+}
+
+.overlay::backdrop {
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.card {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm);
+  width: min(340px, 100%);
+  padding: var(--space-xl);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-popover);
+  text-align: center;
+  animation: pop 0.32s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+
+.badge {
+  font-size: 56px;
+  line-height: 1.1;
+  margin-bottom: var(--space-xs);
+}
+
+.title {
+  font: var(--text-h1);
+  font-size: 24px;
+}
+
+.subtitle {
+  font: var(--text-body);
+  color: var(--color-text-secondary);
+  margin-bottom: var(--space-sm);
+}
+
+.streak {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: var(--space-md);
+  font-size: 28px;
+}
+
+.number {
+  font-size: 36px;
+  font-weight: 900;
+  color: var(--color-accent);
+}
+
+.label {
+  font: var(--text-body);
+  color: var(--color-text-muted);
+}
+
+.continue {
+  width: 100%;
+  min-height: 50px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font: var(--text-body);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.continue:hover {
+  filter: brightness(1.05);
+}
+
+.continue:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+}
+
+.confetti {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.piece {
+  position: absolute;
+  top: -16px;
+  width: 8px;
+  height: 14px;
+  border-radius: 2px;
+  opacity: 0;
+  animation-name: fall;
+  animation-timing-function: cubic-bezier(0.3, 0.1, 0.6, 1);
+  animation-fill-mode: forwards;
+}
+
+.piece[data-round] {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+@keyframes fall {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--drift), 105vh, 0) rotate(var(--spin));
+  }
+}
+
+@keyframes pop {
+  from {
+    transform: scale(0.85);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card {
+    animation: none;
+  }
+
+  .confetti {
+    display: none;
+  }
+}

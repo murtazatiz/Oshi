@@ -43,6 +43,7 @@ import {
 } from './libraryFilter';
 import { FREE_MONTHLY_SAVE_LIMIT } from './limits';
 import { parseLocalTime, utcTimetzToLocal } from './reminderTime';
+import { isStreakMilestone } from './streak';
 import type {
   Category,
   ListCategoriesResponse,
@@ -96,6 +97,8 @@ export interface LibraryState {
   selectedSaveId: string | null;
   /** Saves ticked for a bulk action (#22). Only the ones on screen count. */
   checkedIds: string[];
+  /** A Streak milestone this browser just reached, to celebrate (#23); null otherwise */
+  activeMilestone: number | null;
   /** GET /users/me; null until loaded */
   profile: Profile | null;
   toast: Toast | null;
@@ -140,8 +143,9 @@ interface LibraryActions {
   /** What the toast's Undo button does: put back the last delete or bulk change. */
   undo: () => Promise<void>;
   retrySave: (id: string) => Promise<void>;
-  /** The 'opened' engagement signal: smart sort, and the Streak (ADR-0029). */
+  /** The 'opened' engagement signal: smart sort, and the Streak (ADR-0029). Its answer may bring a milestone (#23). */
   markOpened: (id: string) => Promise<void>;
+  clearMilestone: () => void;
   dismissToast: () => void;
 
   // Many Saves at once (#22)
@@ -214,6 +218,7 @@ const initialState: LibraryState = {
   viewMode: DEFAULT_PREFERENCES.viewMode,
   selectedSaveId: null,
   checkedIds: [],
+  activeMilestone: null,
   profile: null,
   toast: null,
   isOnline: true,
@@ -806,13 +811,27 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
           method: 'POST',
           body: { save_id: id, action: 'opened' },
         });
+        const count = res.streak_count;
+        if (typeof count !== 'number') return;
         const profile = get().profile;
-        if (profile && typeof res.streak_count === 'number') {
-          set({ profile: { ...profile, streak_count: res.streak_count } });
+        if (profile) {
+          // Hard reset (Duolingo-style): the count fell below what this page showed.
+          if (profile.streak_count > 1 && count < profile.streak_count) analytics.streakReset(profile.streak_count);
+          set({ profile: { ...profile, streak_count: count } });
+        }
+        // Only the day's first open reached it, so a milestone reached on the
+        // phone (or another tab) earlier today isn't celebrated again here.
+        if (res.streak_new_day === true && isStreakMilestone(count)) {
+          set({ activeMilestone: count });
+          analytics.streakMilestoneReached(count);
         }
       } catch {
         // Engagement signals are best-effort, as on the phone.
       }
+    },
+
+    clearMilestone() {
+      set({ activeMilestone: null });
     },
 
     dismissToast() {

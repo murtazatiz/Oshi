@@ -151,13 +151,13 @@ export default function ContentDetailScreen(): React.JSX.Element {
   useEffect(() => {
     if (!save) return;
     void apiClient
-      .post<{ recorded: boolean; streak_count?: number }>('/engagement/signal', {
+      .post<{ recorded: boolean; streak_count?: number; streak_new_day?: boolean }>('/engagement/signal', {
         save_id: save.id,
         action: 'opened',
       })
       .then((res) => {
         if (typeof res.data.streak_count === 'number') {
-          useSubscriptionStore.getState().applyStreakFromSignal(res.data.streak_count);
+          useSubscriptionStore.getState().applyStreakFromSignal(res.data.streak_count, res.data.streak_new_day);
         }
       })
       .catch(() => {/* non-fatal */});

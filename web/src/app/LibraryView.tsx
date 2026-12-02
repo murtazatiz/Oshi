@@ -10,10 +10,12 @@ import { Avatar } from '@/components/Avatar';
 import { CategoryFormDialog, DeleteCategoryDialog } from '@/components/CategoryDialogs';
 import { CategorySidebar } from '@/components/CategorySidebar';
 import { LibraryToolbar } from '@/components/LibraryToolbar';
+import { MilestoneCelebration } from '@/components/MilestoneCelebration';
 import { SaveCard } from '@/components/SaveCard';
 import { SavePanel } from '@/components/SavePanel';
 import { SelectionBar } from '@/components/SelectionBar';
 import { ShortcutsDialog } from '@/components/ShortcutsDialog';
+import { StreakBadge } from '@/components/StreakBadge';
 import { Toast } from '@/components/Toast';
 import type { ImportSummary } from '@/lib/addLinks';
 import analytics from '@/lib/analytics';
@@ -59,6 +61,7 @@ export function LibraryView() {
     viewMode,
     selectedSaveId,
     checkedIds,
+    activeMilestone,
     profile,
     toast,
     loadState,
@@ -76,6 +79,7 @@ export function LibraryView() {
       viewMode: s.viewMode,
       selectedSaveId: s.selectedSaveId,
       checkedIds: s.checkedIds,
+      activeMilestone: s.activeMilestone,
       profile: s.profile,
       toast: s.toast,
       loadState: s.loadState,
@@ -100,6 +104,7 @@ export function LibraryView() {
       bulkSetStatus: s.bulkSetStatus,
       bulkMove: s.bulkMove,
       bulkDelete: s.bulkDelete,
+      clearMilestone: s.clearMilestone,
       retrySave: s.retrySave,
       dismissToast: s.dismissToast,
       addSave: s.addSave,
@@ -290,13 +295,14 @@ export function LibraryView() {
       <header className={styles.header}>
         <p className={styles.wordmark}>Oshi</p>
         <div className={styles.account}>
+          <StreakBadge count={profile?.streak_count ?? 0} />
           <button
             type="button"
             className={styles.addButton}
             onClick={() => setIsAddOpen(true)}
             disabled={loadState !== 'ready'}
           >
-            <span aria-hidden="true">+</span> Add links
+            <span aria-hidden="true">+</span> <span className={styles.addLabel}>Add links</span>
           </button>
           <Link href="/settings" className={styles.settingsLink}>
             <Avatar size="small" name={profile?.display_name || profile?.email || email || '?'} url={profile?.avatar_url} />
@@ -548,6 +554,10 @@ export function LibraryView() {
       )}
 
       {isShortcutsOpen && <ShortcutsDialog onClose={() => setIsShortcutsOpen(false)} />}
+
+      {activeMilestone !== null && (
+        <MilestoneCelebration key={activeMilestone} days={activeMilestone} onClose={actions.clearMilestone} />
+      )}
 
       {profile?.account_deleted_at && (
         <AccountRestorePrompt

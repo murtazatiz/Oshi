@@ -205,6 +205,8 @@ type AnalyticsEvent =
   | 'library_multi_select_activated'
   | 'library_bulk_action_performed'
   | 'undo_action_used'
+  | 'streak_milestone_reached'
+  | 'streak_reset'
   | 'paywall_viewed'
   | 'settings_analytics_opted_in'
   | 'settings_reminder_saved'
@@ -254,6 +256,10 @@ const analytics = {
   libraryBulkActionPerformed: (action: 'done' | 'skip' | 'unread' | 'move' | 'delete', count: number) =>
     track('library_bulk_action_performed', { action, count }),
   undoActionUsed: (action: 'delete' | 'status' | 'move') => track('undo_action_used', { action }),
+
+  // Streak (#23)
+  streakMilestoneReached: (days: number) => track('streak_milestone_reached', { days }),
+  streakReset: (previousStreak: number) => track('streak_reset', { previous_streak: previousStreak }),
 
   paywallViewed: (trigger: PaywallTrigger) => track('paywall_viewed', { trigger }),
 

@@ -116,6 +116,17 @@
   color: var(--color-text-secondary);
 }
 
+/* The Streak under the profile (#23) */
+.streakLine {
+  margin-top: var(--space-md);
+  font: var(--text-body-small);
+  color: var(--color-text-secondary);
+}
+
+.streakLine strong {
+  color: var(--color-text-primary);
+}
+
 .caption {
   font: var(--text-caption);
 }

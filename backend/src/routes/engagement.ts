@@ -41,7 +41,9 @@ const PostSignalSchema = z.object({
 // own time zone. Both apps send it, so the Streak is the same in each.
 //
 // API contract §7: returns { recorded: true, streak_count } on success, where
-// streak_count is the Streak after this signal.
+// streak_count is the Streak after this signal. An 'opened' signal also says
+// whether it was the day's first (streak_new_day), so an app celebrates a
+// milestone only when its own open reached it (#23).
 // ─────────────────────────────────────────────────────────────────────────────
 router.post(
   '/signal',
@@ -89,10 +91,12 @@ router.post(
       // Always invalidates 'all' key + the specific category key.
       await invalidateSmartSortCache(userId, save.categoryId);
 
-      const streakCount =
-        action === 'opened' ? await recordOpenedDay(userId) : await currentStreak(userId);
-
-      res.json({ recorded: true, streak_count: streakCount });
+      if (action === 'opened') {
+        const { streakCount, isNewDay } = await recordOpenedDay(userId);
+        res.json({ recorded: true, streak_count: streakCount, streak_new_day: isNewDay });
+        return;
+      }
+      res.json({ recorded: true, streak_count: await currentStreak(userId) });
     } catch (err) {
       next(err);
     }

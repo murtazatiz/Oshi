@@ -58,9 +58,11 @@ interface SubscriptionActions {
 
   /**
    * Show the Streak an 'opened' signal returned (ADR-0029), and celebrate when
-   * it has just risen onto a milestone (3, 7, 14, 30, 60, 100).
+   * this open moved it onto a milestone (3, 7, 14, 30, 60, 100). `isNewDay` is
+   * the server's streak_new_day: only the day's first open counts, so a
+   * milestone reached on the web isn't celebrated again here (#23).
    */
-  applyStreakFromSignal: (count: number) => void;
+  applyStreakFromSignal: (count: number, isNewDay?: boolean) => void;
 
   /** Clear the active milestone after celebration animation */
   clearMilestone: () => void;
@@ -133,10 +135,12 @@ export const useSubscriptionStore = create<SubscriptionState & SubscriptionActio
       if (previous > 1 && count < previous) analytics.streakReset(previous);
     },
 
-    applyStreakFromSignal: (count) => {
+    applyStreakFromSignal: (count, isNewDay) => {
       const previous = get().streakCount;
       get().setStreak(count);
-      if (count > previous && (STREAK_MILESTONES as readonly number[]).includes(count)) {
+      // A server without streak_new_day: fall back to "it went up here".
+      const isReachedHere = isNewDay ?? count > previous;
+      if (isReachedHere && (STREAK_MILESTONES as readonly number[]).includes(count)) {
         set({ activeMilestone: count });
         // PRD §3.4.4 — NotificationFeedbackType.Success on milestone
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);

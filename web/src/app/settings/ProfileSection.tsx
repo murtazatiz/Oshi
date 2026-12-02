@@ -4,6 +4,7 @@ import { useId, useRef, useState } from 'react';
 import { Avatar } from '@/components/Avatar';
 import { AvatarError, prepareAvatar } from '@/lib/avatar';
 import { useLibraryStore } from '@/lib/libraryStore';
+import { daysLabel } from '@/lib/streak';
 import type { Profile } from '@/lib/types';
 import styles from './settings.module.css';
 
@@ -124,6 +125,17 @@ export function ProfileSection({ profile, isOnline }: { profile: Profile; isOnli
           </p>
         </form>
       </div>
+
+      <p className={styles.streakLine}>
+        {profile.streak_count > 0 ? (
+          <>
+            <span aria-hidden="true">🔥</span> Streak: <strong>{daysLabel(profile.streak_count)}</strong> in a row with a
+            Save opened, here or on the phone.
+          </>
+        ) : (
+          'Open a Save today to start a Streak. It counts here and on the phone.'
+        )}
+      </p>
 
       {photoStatus.kind === 'error' && (
         <p className={styles.problem} role="alert">

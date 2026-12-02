@@ -124,6 +124,8 @@ export function startLiveUpdates(userId: string): () => void {
   function catchUp(): void {
     if (!navigator.onLine) return;
     void store().load();
+    // The account too: a Streak counted on the phone, or one that lapsed overnight (#23).
+    void store().loadProfile();
   }
 
   function placeSave(row: SaveRow): void {

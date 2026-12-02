@@ -356,3 +356,47 @@
     padding: var(--space-md);
   }
 }
+
+/* Small phones: a compact header, so the Streak, Add, avatar and Sign out fit in 320px. */
+@media (max-width: 480px) {
+  .header {
+    padding: 0 var(--space-md);
+  }
+
+  .account {
+    gap: var(--space-sm);
+  }
+
+  /* Just "+"; screen readers still hear "Add links". */
+  .addButton {
+    justify-content: center;
+    width: 40px;
+    min-height: 40px;
+    padding: 0;
+  }
+
+  .addLabel {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .addButton,
+  .settingsLink {
+    flex-shrink: 0;
+  }
+
+  .signOut {
+    padding: 0 var(--space-sm);
+  }
+}
+
+/* The smallest phones: Sign out lives in Settings → Account, as on the phone app. */
+@media (max-width: 400px) {
+  .signOut {
+    display: none;
+  }
+}

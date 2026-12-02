@@ -94,6 +94,8 @@ export interface ReminderSettingsResponse {
 export interface SignalResponse {
   recorded: boolean;
   streak_count?: number;
+  /** 'opened' only: true when this was the day's first open, the one that moved the Streak (#23) */
+  streak_new_day?: boolean;
 }
 
 /** POST /saves/bulk: one change to many Saves (#22, API contract §3). */

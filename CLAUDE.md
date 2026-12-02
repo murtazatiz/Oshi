@@ -300,6 +300,13 @@ offline queue.
   `components/ShortcutsDialog.tsx`): `/`, `j`/`k` (+ arrows from a card), `o`,
   Esc, `d`, `s`, `x`, `z`, `?`. Never while typing, with Ctrl/⌘/Alt, or with a
   dialog or menu open. Add a shortcut to `SHORTCUTS` so the overlay lists it.
+- **Streak** (#23, ADR-0029): only the server counts it; the web shows
+  `profile.streak_count` (`components/StreakBadge.tsx` in the header, a line in
+  Settings) and updates it from each `opened` response. The milestone
+  celebration (`components/MilestoneCelebration.tsx`, words in `lib/streak.ts`)
+  shows only when the response has `streak_new_day: true` and a milestone
+  count, so the phone and the web never both celebrate the same day. The
+  account reloads with every Library catch-up, so a lapsed Streak shows.
 - **Categories** (`components/CategorySidebar.tsx`, `CategoryMenu.tsx`,
   `CategoryDialogs.tsx`, rules in `lib/categoryRules.ts`): new, edit, reorder,
   delete from the sidebar's ⋯ menu. "Other" keeps its name and can't be
@@ -369,7 +376,10 @@ offline queue.
 - "Smart sort" (`ai_recommended`) is computed in `smartSortService`, cached in
   Redis per (user × category) for 1h, and **invalidated** on new save / status
   change / category move. Other sorts use Prisma cursor pagination directly.
-- Streaks are Duolingo-style hard-reset (`streak_count`).
+- Streaks are Duolingo-style hard-reset (`streak_count`), counted only by the
+  server (`streakService`). An `opened` signal returns `streak_count` and
+  `streak_new_day`; the apps celebrate a milestone only when `streak_new_day`
+  is true.
 
 ## Environment variables
 

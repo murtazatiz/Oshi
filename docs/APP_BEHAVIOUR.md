@@ -106,6 +106,8 @@ Every store mutation: update local state (via `withDerivedSaves`) → call API �
 
 Subscribed while HomeScreen is mounted and a user session exists; idempotent resubscribe; torn down on unmount/sign-out. Needs `20261202_realtime_sync.sql` (categories in the publication). **Realtime over polling, always.**
 
+**Web app (#13):** `web/src/lib/realtime.ts` runs the same channel and row rules, routed into `web/src/lib/libraryStore.ts` (`upsertSave`, `removeSave`, `applyCategoryChange`, `removeCategory`, debounced `refreshCategories`). A live change that lands while a full load is in flight is replayed on top of that load's result, so an older response can't undo it. A browser tab can sleep, so the Library also reloads when the channel rejoins, when the tab becomes visible after ≥5 s hidden, and on the browser's `online` event. While offline, a "You're offline" banner shows and `isOnline` is false; actions are disabled because the web has no offline queue (ADR-0027). Signing out removes the channel and closes the socket.
+
 ## 5. Offline queue
 
 `offlineQueue.ts` is the **sole owner** of AsyncStorage key `oshi_offline_queue` (ADR-0009). Enqueue when saving without network. Flush triggers: app-foreground, network-reconnect (NetInfo), and processor start — guarded by an `isProcessing` flag so concurrent triggers can't double-post. Failed items are written back for the next attempt. The iOS share extension writes to App Group key `oshi_pending_share`; `shareExtension.processPendingShares()` drains that into the offline queue and delegates the flush. UI shows "X saves syncing…" via a status listener.

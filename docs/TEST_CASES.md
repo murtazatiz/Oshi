@@ -3,7 +3,7 @@
 > The regression catalogue. **Before merging any feature, run the sections it touches; before any release, run every P0.**
 > When you add a feature, add its cases here in the same PR — a feature without cases is untested by definition.
 >
-> **Doc version:** 1.0 · **Created:** 2026-09-18 17:33 UTC · **Last updated:** 2026-12-02 (phone setup for web-made accounts, #12) · **App/Backend:** 1.0.0
+> **Doc version:** 1.0 · **Created:** 2026-09-18 17:33 UTC · **Last updated:** 2026-12-02 (web Library stays live, #13) · **App/Backend:** 1.0.0
 
 ## How to run
 
@@ -228,11 +228,13 @@ Run against the web app (`cd web && npm run dev`, with `web/.env.local` pointing
 | TC-WEB-06 | P1 | web | Light/dark follows the OS | Switch the computer between light and dark mode | The web app follows without a reload |
 | TC-WEB-07 | P1 | web | Narrow window | Resize to ~700px wide | Sidebar moves above the grid; no horizontal scrolling |
 | TC-WEB-08 | P0 | web | Open-redirect guard | Signed in, open `/sign-in?next=https://evil.example` | Stays on the web app's Library |
+| TC-WEB-10 | P0 | web | Catch-up after sleep or a dropped connection (#13) | Web app open on the Library. (a) Close the laptop lid (or switch to another tab) for 10 minutes while the phone adds a Save, deletes one and renames a Category. Open it again. (b) Turn Wi-Fi off and on with the web app visible, making a phone change while it's off | (a) Within seconds of the tab being visible again, the web shows all three changes, with no manual reload. (b) Same, within about 30 s of reconnecting |
+| TC-WEB-11 | P1 | web | Offline banner (#13) | Turn the computer's network off with the Library open, then back on | "You're offline. Your Library will catch up when you're back online." appears at the bottom without moving the page; it goes when the network returns, and any changes made meanwhile on the phone appear |
 | TC-WEB-09 | P1 | web | API unreachable | Stop the backend (or point `NEXT_PUBLIC_API_BASE_URL` at a dead address) and load the Library | "We couldn't load your Library" with Try again; Try again recovers once the backend is back |
 
 ## 19 · Sync
 
-Two devices signed in to **the same account**: **A** makes the change, **B** watches its Library. Today both are phones; once the web app has live updates (#13), rerun with A or B as the web app. Run `backend/prisma/manual-migrations/20261202_realtime_sync.sql` in Supabase first. "Within seconds" means about 5 seconds, with no pull-to-refresh, and without leaving and reopening the screen.
+Two devices signed in to **the same account**: **A** makes the change, **B** watches its Library. Run each case phone → phone, phone → web (B is the web app, from #13), and, once the web can make changes (#14 onwards), web → phone. Run `backend/prisma/manual-migrations/20261202_realtime_sync.sql` in Supabase first. "Within seconds" means about 5 seconds, with no pull-to-refresh, and without leaving and reopening the screen.
 
 | ID | P | Type | Case | Steps | Expected |
 |----|---|------|------|-------|----------|
@@ -268,10 +270,10 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 | Appearance 15 | 2 | all |
 | Data retention 16 | 2 | J12 |
 | Analytics 17 | 2 | — |
-| Web app 18 | 9 | — |
+| Web app 18 | 11 | — |
 | Sync 19 | 9 | — |
 
-**Total: 115 cases (P0: 44 · P1: 63 · P2: 8 — plus the P0 gate, so 45 P0 rows in all).**
+**Total: 117 cases (P0: 45 · P1: 64 · P2: 8 — plus the P0 gate, so 46 P0 rows in all).**
 
 > Paywall wiring landed 2026-11-23 (FIX-20261123-01); TC-SUB-01 is no longer known-blocked.
 >

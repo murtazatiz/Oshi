@@ -172,6 +172,23 @@
   cursor: pointer;
 }
 
+/* Shown while the browser is offline (lib/realtime.ts). Floats, so the grid doesn't move. */
+.offlineBanner {
+  position: fixed;
+  left: 50%;
+  bottom: var(--space-lg);
+  z-index: 20;
+  transform: translateX(-50%);
+  max-width: calc(100vw - 2 * var(--space-md));
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-pill);
+  background: var(--color-text-primary);
+  color: var(--color-background);
+  font: var(--text-body-small);
+  box-shadow: var(--shadow-card);
+  text-align: center;
+}
+
 /* Tablets and narrow windows: the sidebar sits above the grid. */
 @media (max-width: 800px) {
   .shell {

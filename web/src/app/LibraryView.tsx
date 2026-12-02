@@ -1,74 +1,70 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { CategorySidebar } from '@/components/CategorySidebar';
 import { SaveCard } from '@/components/SaveCard';
-import { api, ApiError } from '@/lib/api';
+import { selectVisibleSaves, useLibraryStore } from '@/lib/libraryStore';
+import { startLiveUpdates } from '@/lib/realtime';
 import { getSupabase } from '@/lib/supabase/client';
-import type { Category, ListCategoriesResponse, ListSavesResponse, Save } from '@/lib/types';
 import styles from './library.module.css';
-
-type LoadState = 'loading' | 'ready' | 'error';
 
 /**
  * The Library. Same model as the phone (ADR-0001): fetch every Save once
  * (limit 500) and filter in memory, so switching Category costs no request.
  * The list is only replaced when a fetch succeeds, never cleared before
- * (ADR-0002) — stale cards beat a blank screen.
+ * (ADR-0002) — stale cards beat a blank screen. Changes made anywhere else
+ * arrive live (lib/realtime.ts, API contract §8).
  */
 export function LibraryView() {
   const router = useRouter();
-  const [saves, setSaves] = useState<Save[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [activeCategoryId, setActiveCategoryId] = useState<string | null>(null);
-  const [loadState, setLoadState] = useState<LoadState>('loading');
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const { allSaves, categories, activeCategoryId, loadState, errorMessage, isOnline } = useLibraryStore(
+    useShallow((s) => ({
+      allSaves: s.allSaves,
+      categories: s.categories,
+      activeCategoryId: s.activeCategoryId,
+      loadState: s.loadState,
+      errorMessage: s.errorMessage,
+      isOnline: s.isOnline,
+    })),
+  );
+  const { load, setActiveCategory, reset } = useLibraryStore(
+    useShallow((s) => ({ load: s.load, setActiveCategory: s.setActiveCategory, reset: s.reset })),
+  );
   const [email, setEmail] = useState<string | null>(null);
   const [isSigningOut, setIsSigningOut] = useState(false);
 
-  const load = useCallback(async (signal?: AbortSignal): Promise<void> => {
-    try {
-      const [savesRes, categoriesRes] = await Promise.all([
-        api<ListSavesResponse>('/saves', { query: { sort: 'ai_recommended', limit: 500 }, ...(signal ? { signal } : {}) }),
-        api<ListCategoriesResponse>('/categories', signal ? { signal } : {}),
-      ]);
-      setSaves(savesRes.saves);
-      setCategories(categoriesRes.categories);
-      setLoadState('ready');
-      setErrorMessage(null);
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
-      setErrorMessage(err instanceof ApiError ? err.message : 'Something went wrong loading your Library.');
-      setLoadState((prev) => (prev === 'ready' ? 'ready' : 'error'));
-    }
-  }, []);
-
   useEffect(() => {
     const controller = new AbortController();
-    void load(controller.signal);
+    let stopLiveUpdates: (() => void) | null = null;
+    void load({ signal: controller.signal });
     void getSupabase()
       .auth.getUser()
-      .then(({ data }) => setEmail(data.user?.email ?? null));
-    return () => controller.abort();
+      .then(({ data }) => {
+        if (controller.signal.aborted || !data.user) return;
+        setEmail(data.user.email ?? null);
+        stopLiveUpdates = startLiveUpdates(data.user.id);
+      });
+    return () => {
+      controller.abort();
+      stopLiveUpdates?.();
+    };
   }, [load]);
 
-  // If the active Category disappears (deleted elsewhere), fall back to All saves.
-  useEffect(() => {
-    if (activeCategoryId && !categories.some((c) => c.id === activeCategoryId)) {
-      setActiveCategoryId(null);
-    }
-  }, [categories, activeCategoryId]);
-
   const visibleSaves = useMemo(
-    () => (activeCategoryId ? saves.filter((s) => s.category?.id === activeCategoryId) : saves),
-    [saves, activeCategoryId],
+    () => selectVisibleSaves({ allSaves, activeCategoryId }),
+    [allSaves, activeCategoryId],
   );
   const activeCategory = categories.find((c) => c.id === activeCategoryId) ?? null;
 
   async function handleSignOut(): Promise<void> {
     setIsSigningOut(true);
-    await getSupabase().auth.signOut();
+    const supabase = getSupabase();
+    await supabase.auth.signOut();
+    // Removing the channel (on unmount) stops events; this closes the socket too.
+    void supabase.realtime.disconnect();
+    reset();
     router.replace('/sign-in');
     router.refresh();
   }
@@ -85,12 +81,18 @@ export function LibraryView() {
         </div>
       </header>
 
+      {!isOnline && (
+        <p className={styles.offlineBanner} role="status">
+          You&apos;re offline. Your Library will catch up when you&apos;re back online.
+        </p>
+      )}
+
       <aside className={styles.sidebar}>
         <CategorySidebar
           categories={categories}
-          totalSaves={saves.length}
+          totalSaves={allSaves.length}
           activeCategoryId={activeCategoryId}
-          onSelect={setActiveCategoryId}
+          onSelect={setActiveCategory}
         />
       </aside>
 
@@ -120,7 +122,7 @@ export function LibraryView() {
           <div className={styles.empty} role="alert">
             <p className={styles.emptyTitle}>We couldn&apos;t load your Library</p>
             <p className={styles.emptyText}>{errorMessage}</p>
-            <button type="button" className={styles.primaryButton} onClick={() => { setLoadState('loading'); void load(); }}>
+            <button type="button" className={styles.primaryButton} onClick={() => void load()}>
               Try again
             </button>
           </div>
@@ -128,7 +130,7 @@ export function LibraryView() {
 
         {loadState === 'ready' && visibleSaves.length === 0 && (
           <div className={styles.empty}>
-            {saves.length === 0 ? (
+            {allSaves.length === 0 ? (
               <>
                 <p className={styles.emptyTitle}>No saves yet</p>
                 <p className={styles.emptyText}>

@@ -266,13 +266,19 @@ offline queue.
 - **One server for everything.** All data goes through the Express API
   (`lib/api.ts`, mirrors the phone's `apiClient`: bearer token, one silent
   refresh on 401, sign-out if that fails). Supabase is used directly only for
-  sign-in (`lib/supabase/client.ts`) and, later, Realtime. Never add Next.js
+  sign-in (`lib/supabase/client.ts`) and Realtime. Never add Next.js
   route handlers that read or write Oshi data.
 - **Session:** Supabase's cookie session via `@supabase/ssr` (ADR-0030).
   `src/proxy.ts` (Next 16's renamed middleware) refreshes it and redirects
   signed-out visitors to `/sign-in?next=…`; `lib/safeRedirect.ts` guards `next`.
 - **Library model** matches the phone: fetch all saves once (`limit=500`),
   filter in memory (ADR-0001), never clear before a fetch completes (ADR-0002).
+  State lives in one Zustand store, `lib/libraryStore.ts`.
+- **Live Sync:** `lib/realtime.ts` follows the same rules as the phone's
+  `services/realtime.ts` (channel `library-sync:<userId>`, API contract §8).
+  It also reloads when the channel rejoins, when the tab becomes visible after
+  ≥5s hidden, and when the browser comes back online. Offline, `isOnline` is
+  false: a banner shows, and actions must be disabled. There's no offline queue.
 - **Look:** `theme/tokens.css` is the only place colours/type/spacing live (a
   stand-in copied from the phone; a full UI overhaul is planned). Components
   use CSS Modules and only these variables.

@@ -241,6 +241,10 @@ Run against the web app (`cd web && npm run dev`, with `web/.env.local` pointing
 | TC-WEB-20 | P0 | e2e | Free limits shared with the phone (#15) | Free account: save links on the phone until the count is 18 (`GET /users/me` `items_saved_this_month`). On the web, Several links: paste 5 new links. Then try one more with One link. Separately, a Free account holding 5 custom Categories adds a link | The dialog said "2 of 20 saves left". 2 are saved, then it stops (no more `POST /saves`), and the summary says 3 were not saved because the monthly limit was reached, with when it resets. The single link gets the same message. The 5-Category account is told it has more than 3 custom Categories and to delete some or upgrade |
 | TC-WEB-21 | P1 | web | Several links (#15) | Paste 6 lines: 3 new links, one already saved, one line of plain text, and one link to a site that's down. Save. Then paste 60 links on a Pro account and press Stop part-way | Live count "5 links found. 1 line without a link will be skipped." Summary: 3 saved, 1 already in your Library, 1 couldn't be saved (listed, with **Try it again**). The 60-link batch never gets a 429 from the server; if it would, it pauses ("Pausing for a moment…") and carries on. Stop ends it after the link in flight, and the summary says how many weren't saved. Close and Esc don't work mid-batch |
 | TC-WEB-22 | P1 | web | Bookmarks file from each browser (#15) | Export bookmarks from Chrome (or Edge), Firefox and Safari. Load each on the Bookmarks file tab (once by Choose a file, once by drag-and-drop). Filter, Select none, tick two, Save | Every http(s) bookmark is listed once with its folder (e.g. "Bookmarks bar / Recipes"); bookmarklets and Firefox's "Recent Tags" style entries are left out; ones already in the Library say "Already saved" and start unticked. Select all/none act on the filtered list only. Only the ticked links are saved. A file that isn't a bookmarks export says so |
+| TC-WEB-23 | P0 | web | Search finds things anywhere (#16) | Open the Learning Category. Search a word that's only in a Travel Save's title, then one only in a Save's note, then one only in a summary, a tag and a creator name. Change case. Press Esc; search again and press ×; search again and click a Category | Results come from every Category, whatever is open. The heading reads `Results for "…"` with "N saves in every Category". Matches are highlighted in titles and summaries; a note match shows "Your note: …" with the words highlighted. Case doesn't matter. Esc and × each empty the box (× keeps the cursor there); choosing a Category clears the search and shows that Category |
+| TC-WEB-24 | P1 | web | Filters and empty states (#16) | Open Filter. Tick Done, then Unread, then a platform. Untick Unread. Clear filters. Then search a word nothing contains, and open a Category with no Saves | Done and Unread together show either; a platform narrows that further. The Filter button shows how many are ticked. Only platforms in the Library are offered. Filters that match nothing say "No saves match these filters" with **Clear filters**; a search that matches nothing says `No results for "…"` with **Clear search** (or **Clear search and filters**); the empty Category says "Nothing in <name> yet" |
+| TC-WEB-25 | P1 | e2e | Sort matches the phone; sort and view stay on this browser (#16) | Same account on phone and web, both on AI Recommended: compare the order. On the web pick each sort, switch to List, reload. Open the web in another browser, and check the phone | The web's smart order matches the phone's. Each sort asks the server for it (`GET /saves?sort=…`) and the cards reorder; Oldest, Shortest (unknown lengths last) and Manual match the phone. After a reload the sort and List view are kept, and the first load already uses them. The other browser and the phone keep their own sort and view |
+| TC-WEB-26 | P2 | web | 500 Saves stay smooth (#16) | An account with 500 Saves; open DevTools → Performance and record. Type a search quickly, tick a filter, and scroll from top to bottom | Typing never stalls (no frame over ~100 ms; results follow within a moment). A filter applies within 300 ms. Scrolling holds 60 fps |
 | TC-WEB-17 | P1 | web | Panel on narrower windows (#14) | Open a Save at 1280px wide, then resize to ~900px and ~390px. At 900px click the dimmed grid | 1280: the panel sits beside the grid and the grid narrows. 900: it covers the grid with a dimmed backdrop; clicking the backdrop closes it. 390: it fills the width. No horizontal scrolling at any size; light and dark both readable |
 
 ## 19 · Sync
@@ -281,10 +285,10 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 | Appearance 15 | 2 | all |
 | Data retention 16 | 2 | J12 |
 | Analytics 17 | 2 | — |
-| Web app 18 | 22 | — |
+| Web app 18 | 26 | — |
 | Sync 19 | 9 | — |
 
-**Total: 128 cases (P0: 51 · P1: 69 · P2: 8 — plus the P0 gate, so 52 P0 rows in all).**
+**Total: 132 cases (P0: 52 · P1: 71 · P2: 9 — plus the P0 gate, so 53 P0 rows in all).**
 
 > Paywall wiring landed 2026-11-23 (FIX-20261123-01); TC-SUB-01 is no longer known-blocked.
 >
@@ -296,6 +300,7 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 |-------------|------------|--------|
 | 1.0 | 2026-09-18 17:33 | Initial catalogue: 64 cases across 15 areas. |
 | 1.1 | 2026-09-18 18:30 | +4 regression cases for the wave-2 fixes (AUTH-07, LIB-09, SORT-05, CAT-05); AUTH-01/03, ACT-03, NOTIF-03 sharpened; paywall known-blocked note. |
+| 2.1 | 2026-12-02 | WEB-23…26: search, filters, sort and view on the web (#16). |
 | 2.0 | 2026-12-02 | Web app tickets #9–#15: new §18 Web app (WEB-01…22, including the reading panel WEB-12…17 and adding links WEB-18…22) and §19 Sync, +AUTH-11, ENG-02 rewritten, +ENG-03/04, gate covers the web build. |
 | 1.9 | 2026-11-30 13:30 | LIB-03 rewritten for PRD §3.3.8 search: notes, all categories, highlight, no-results. |
 | 1.8 | 2026-11-30 10:30 | +AUTH-10 (Google sign-in: first time, returning, cancelled). |

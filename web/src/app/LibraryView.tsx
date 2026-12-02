@@ -1,14 +1,16 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { AddLinksDialog } from '@/components/AddLinksDialog';
 import { CategorySidebar } from '@/components/CategorySidebar';
+import { LibraryToolbar } from '@/components/LibraryToolbar';
 import { SaveCard } from '@/components/SaveCard';
 import { SavePanel } from '@/components/SavePanel';
 import { Toast } from '@/components/Toast';
 import type { ImportSummary } from '@/lib/addLinks';
+import { hasActiveFilters } from '@/lib/libraryFilter';
 import { hasProFeatures, selectVisibleSaves, useLibraryStore } from '@/lib/libraryStore';
 import { FREE_MONTHLY_SAVE_LIMIT } from '@/lib/limits';
 import { startLiveUpdates } from '@/lib/realtime';
@@ -33,6 +35,11 @@ export function LibraryView() {
     allSaves,
     categories,
     activeCategoryId,
+    searchQuery,
+    platformFilter,
+    statusFilter,
+    sort,
+    viewMode,
     selectedSaveId,
     profile,
     toast,
@@ -44,6 +51,11 @@ export function LibraryView() {
       allSaves: s.allSaves,
       categories: s.categories,
       activeCategoryId: s.activeCategoryId,
+      searchQuery: s.searchQuery,
+      platformFilter: s.platformFilter,
+      statusFilter: s.statusFilter,
+      sort: s.sort,
+      viewMode: s.viewMode,
       selectedSaveId: s.selectedSaveId,
       profile: s.profile,
       toast: s.toast,
@@ -68,6 +80,13 @@ export function LibraryView() {
       addSave: s.addSave,
       showInfo: s.showInfo,
       refreshCategories: s.refreshCategories,
+      setSearchQuery: s.setSearchQuery,
+      setPlatformFilter: s.setPlatformFilter,
+      setStatusFilter: s.setStatusFilter,
+      clearFilters: s.clearFilters,
+      setSort: s.setSort,
+      setViewMode: s.setViewMode,
+      restorePreferences: s.restorePreferences,
       reset: s.reset,
     })),
   );
@@ -75,12 +94,15 @@ export function LibraryView() {
   const [email, setEmail] = useState<string | null>(null);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const [isSorting, setIsSorting] = useState(false);
   /** The ?save= the page was opened with, applied once the Library has loaded. */
   const initialSaveParam = useRef<string | null | undefined>(undefined);
 
   useEffect(() => {
     const controller = new AbortController();
     let stopLiveUpdates: (() => void) | null = null;
+    // This browser's sort and view first, so the first load is already in the right order.
+    actions.restorePreferences();
     void load({ signal: controller.signal });
     void loadProfile();
     void getSupabase()
@@ -94,7 +116,7 @@ export function LibraryView() {
       controller.abort();
       stopLiveUpdates?.();
     };
-  }, [load, loadProfile]);
+  }, [load, loadProfile, actions]);
 
   const selectedSave = selectedSaveId ? (allSaves.find((s) => s.id === selectedSaveId) ?? null) : null;
 
@@ -160,11 +182,27 @@ export function LibraryView() {
     if (id) document.querySelector<HTMLButtonElement>(`[data-save-id="${CSS.escape(id)}"] button`)?.focus();
   }, [selectSave]);
 
+  // ── Finding things (#16) ────────────────────────────────────────────────
+  // The box updates as you type; the list follows a moment later, so typing
+  // stays smooth with hundreds of Saves.
+  const deferredQuery = useDeferredValue(searchQuery);
   const visibleSaves = useMemo(
-    () => selectVisibleSaves({ allSaves, activeCategoryId }),
-    [allSaves, activeCategoryId],
+    () => selectVisibleSaves({ allSaves, activeCategoryId, searchQuery: deferredQuery, platformFilter, statusFilter }),
+    [allSaves, activeCategoryId, deferredQuery, platformFilter, statusFilter],
   );
   const activeCategory = categories.find((c) => c.id === activeCategoryId) ?? null;
+  const isSearching = deferredQuery.trim() !== '';
+  const isFiltering = hasActiveFilters({ platformFilter, statusFilter });
+  const platformsInLibrary = useMemo(() => [...new Set(allSaves.map((s) => s.platform))], [allSaves]);
+
+  const handleSort = useCallback(
+    async (next: typeof sort) => {
+      setIsSorting(true);
+      await actions.setSort(next);
+      setIsSorting(false);
+    },
+    [actions],
+  );
 
   async function handleSignOut(): Promise<void> {
     setIsSigningOut(true);
@@ -223,15 +261,46 @@ export function LibraryView() {
       </aside>
 
       <main className={styles.main}>
-        <h1 className={styles.heading}>
-          {activeCategory ? (
-            <>
-              <span aria-hidden="true">{activeCategory.emoji || '📁'}</span> {activeCategory.name}
-            </>
-          ) : (
-            'All saves'
+        <div className={styles.headingRow}>
+          <h1 className={styles.heading}>
+            {isSearching ? (
+              <>Results for “{deferredQuery.trim()}”</>
+            ) : activeCategory ? (
+              <>
+                <span aria-hidden="true">{activeCategory.emoji || '📁'}</span> {activeCategory.name}
+              </>
+            ) : (
+              'All saves'
+            )}
+          </h1>
+          {loadState === 'ready' && allSaves.length > 0 && (
+            <p className={styles.resultCount} role="status">
+              {visibleSaves.length === 1 ? '1 save' : `${visibleSaves.length} saves`}
+              {isSearching && ' in every Category'}
+            </p>
           )}
-        </h1>
+        </div>
+
+        {loadState !== 'error' && allSaves.length > 0 && (
+          <LibraryToolbar
+            searchQuery={searchQuery}
+            onSearch={actions.setSearchQuery}
+            platformsInLibrary={platformsInLibrary}
+            platformFilter={platformFilter}
+            onPlatformFilter={actions.setPlatformFilter}
+            statusFilter={statusFilter}
+            onStatusFilter={actions.setStatusFilter}
+            onClearFilters={() => {
+              actions.setPlatformFilter([]);
+              actions.setStatusFilter([]);
+            }}
+            sort={sort}
+            onSort={(next) => void handleSort(next)}
+            isSorting={isSorting}
+            viewMode={viewMode}
+            onViewMode={actions.setViewMode}
+          />
+        )}
 
         {loadState === 'ready' && errorMessage && (
           <p className={styles.inlineError} role="status">
@@ -267,6 +336,29 @@ export function LibraryView() {
                   Add links
                 </button>
               </>
+            ) : isSearching ? (
+              <>
+                <p className={styles.emptyTitle}>No results for “{deferredQuery.trim()}”</p>
+                <p className={styles.emptyText}>
+                  Try different words or check the spelling. Search looks through titles, summaries, notes, tags
+                  and creators in every Category{isFiltering ? ', within the filters you chose' : ''}.
+                </p>
+                <button type="button" className={styles.primaryButton} onClick={actions.clearFilters}>
+                  {isFiltering ? 'Clear search and filters' : 'Clear search'}
+                </button>
+              </>
+            ) : isFiltering ? (
+              <>
+                <p className={styles.emptyTitle}>No saves match these filters</p>
+                <p className={styles.emptyText}>
+                  {activeCategory
+                    ? `Nothing in ${activeCategory.name} has the status and platform you chose.`
+                    : 'Nothing in your Library has the status and platform you chose.'}
+                </p>
+                <button type="button" className={styles.primaryButton} onClick={actions.clearFilters}>
+                  Clear filters
+                </button>
+              </>
             ) : (
               <>
                 <p className={styles.emptyTitle}>Nothing in {activeCategory?.name ?? 'this Category'} yet</p>
@@ -277,10 +369,16 @@ export function LibraryView() {
         )}
 
         {loadState === 'ready' && visibleSaves.length > 0 && (
-          <ul className={styles.grid}>
+          <ul className={styles.grid} data-view={viewMode} aria-label="Saves">
             {visibleSaves.map((save) => (
               <li key={save.id}>
-                <SaveCard save={save} isSelected={save.id === selectedSaveId} onOpen={selectSave} />
+                <SaveCard
+                  save={save}
+                  isSelected={save.id === selectedSaveId}
+                  onOpen={selectSave}
+                  searchQuery={deferredQuery}
+                  variant={viewMode}
+                />
               </li>
             ))}
           </ul>

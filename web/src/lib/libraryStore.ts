@@ -20,6 +20,15 @@
 import { create } from 'zustand';
 import type { AddOutcome } from './addLinks';
 import { api, ApiError } from './api';
+import {
+  DEFAULT_PREFERENCES,
+  filterSaves,
+  readPreferences,
+  type SortOption,
+  type ViewMode,
+  writeSortPreference,
+  writeViewPreference,
+} from './libraryFilter';
 import type {
   Category,
   ListCategoriesResponse,
@@ -46,6 +55,16 @@ export interface LibraryState {
   errorMessage: string | null;
   /** null = All saves */
   activeCategoryId: string | null;
+  /** Search text (#16): while set, every Category is searched */
+  searchQuery: string;
+  /** Empty: every platform */
+  platformFilter: string[];
+  /** Empty: every status */
+  statusFilter: SaveStatus[];
+  /** Device preference: the server's order for GET /saves */
+  sort: SortOption;
+  /** Device preference */
+  viewMode: ViewMode;
   /** The Save open in the reading panel */
   selectedSaveId: string | null;
   /** GET /users/me; null until loaded */
@@ -63,7 +82,17 @@ interface LibraryActions {
   /** Re-read Categories only: counts, order, and ones made elsewhere. */
   refreshCategories: () => Promise<void>;
   loadProfile: () => Promise<void>;
+  /** Open a Category (null: All saves). Clears the search, which would hide it. */
   setActiveCategory: (id: string | null) => void;
+  setSearchQuery: (query: string) => void;
+  setPlatformFilter: (platforms: string[]) => void;
+  setStatusFilter: (statuses: SaveStatus[]) => void;
+  clearFilters: () => void;
+  /** Re-sorts by reloading the Library in the new order (the server sorts, as for the phone). */
+  setSort: (sort: SortOption) => Promise<void>;
+  setViewMode: (viewMode: ViewMode) => void;
+  /** Read this browser's sort and view; call once on mount, before the first load. */
+  restorePreferences: () => void;
   /** Open a Save in the reading panel (null closes it). */
   selectSave: (id: string | null) => void;
   setOnline: (isOnline: boolean) => void;
@@ -104,6 +133,11 @@ const initialState: LibraryState = {
   loadState: 'loading',
   errorMessage: null,
   activeCategoryId: null,
+  searchQuery: '',
+  platformFilter: [],
+  statusFilter: [],
+  sort: DEFAULT_PREFERENCES.sort,
+  viewMode: DEFAULT_PREFERENCES.viewMode,
   selectedSaveId: null,
   profile: null,
   toast: null,
@@ -114,6 +148,8 @@ const initialState: LibraryState = {
 /** Live changes received while a full load is in flight, replayed onto its result. */
 let changesDuringLoad: Change[] = [];
 let loadsInFlight = 0;
+/** Only the newest load's result is used, so an older one (a previous sort) can't land last. */
+let latestLoad = 0;
 let toastCounter = 0;
 
 /** The last deleted Save, where it was, and its DELETE request (undo waits for it). */
@@ -198,15 +234,17 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
     async load(opts) {
       loadsInFlight += 1;
       if (loadsInFlight === 1) changesDuringLoad = [];
+      const thisLoad = ++latestLoad;
       const signal = opts?.signal;
       try {
         const [savesRes, categoriesRes] = await Promise.all([
           api<ListSavesResponse>('/saves', {
-            query: { sort: 'ai_recommended', limit: 500 },
+            query: { sort: get().sort, limit: 500 },
             ...(signal ? { signal } : {}),
           }),
           api<ListCategoriesResponse>('/categories', signal ? { signal } : {}),
         ]);
+        if (thisLoad !== latestLoad) return;
         set((s) => {
           let next: LibraryState = {
             ...s,
@@ -221,6 +259,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
         });
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') return;
+        if (thisLoad !== latestLoad) return;
         set((s) => ({
           errorMessage: err instanceof ApiError ? err.message : 'Something went wrong loading your Library.',
           loadState: s.loadState === 'ready' ? 'ready' : 'error',
@@ -249,7 +288,39 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
     },
 
     setActiveCategory(id) {
-      set({ activeCategoryId: id });
+      set({ activeCategoryId: id, searchQuery: '' });
+    },
+
+    setSearchQuery(searchQuery) {
+      set({ searchQuery });
+    },
+
+    setPlatformFilter(platformFilter) {
+      set({ platformFilter });
+    },
+
+    setStatusFilter(statusFilter) {
+      set({ statusFilter });
+    },
+
+    clearFilters() {
+      set({ searchQuery: '', platformFilter: [], statusFilter: [] });
+    },
+
+    async setSort(sort) {
+      if (sort === get().sort) return;
+      set({ sort });
+      writeSortPreference(sort);
+      await get().load();
+    },
+
+    setViewMode(viewMode) {
+      set({ viewMode });
+      writeViewPreference(viewMode);
+    },
+
+    restorePreferences() {
+      set(readPreferences());
     },
 
     selectSave(id) {
@@ -452,14 +523,17 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
       changesDuringLoad = [];
       lastDeleted = null;
       undoingIds.clear();
-      set({ ...initialState });
+      // Sort and view are this browser's, not the person's: keep them.
+      set((s) => ({ ...initialState, sort: s.sort, viewMode: s.viewMode }));
     },
   };
 });
 
-/** The Saves to show: all of them, or the open Category's. */
-export function selectVisibleSaves(s: Pick<LibraryState, 'allSaves' | 'activeCategoryId'>): Save[] {
-  return s.activeCategoryId ? s.allSaves.filter((sv) => sv.category?.id === s.activeCategoryId) : s.allSaves;
+/** The Saves to show: the open Category's (or all), narrowed by search and filters (#16). */
+export function selectVisibleSaves(
+  s: Pick<LibraryState, 'allSaves' | 'activeCategoryId' | 'searchQuery' | 'platformFilter' | 'statusFilter'>,
+): Save[] {
+  return filterSaves(s.allSaves, s);
 }
 
 /** Pro and Trial accounts see the AI's tags (#14); the same test the server uses. */

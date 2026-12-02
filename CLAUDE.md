@@ -284,6 +284,11 @@ offline queue.
   them). Batches go one at a time under the rate limit and stop at the first
   Free-plan limit. Free limits are mirrored in `lib/limits.ts`; keep them in step
   with `backend/src/constants/limits.ts`.
+- **Finding things** (`components/LibraryToolbar.tsx`, `lib/libraryFilter.ts`):
+  search, Status/Platform filters, sort and Grid/List, with the phone's rules
+  (search ignores the open Category). Filtering is in memory; a sort change
+  re-fetches `GET /saves?sort=`. Sort and view are Device preferences in
+  `localStorage`, never sent to the server.
 - **Live Sync:** `lib/realtime.ts` follows the same rules as the phone's
   `services/realtime.ts` (channel `library-sync:<userId>`, API contract §8).
   It also reloads when the channel rejoins, when the tab becomes visible after

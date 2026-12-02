@@ -111,6 +111,16 @@ Actions are optimistic and live in `libraryStore`: `setStatus` (PATCH, then a `d
 
 Batches (`saveLinks`) send one link at a time, at least 300 ms apart and at most 50 a minute (the server allows 60), pause 20 s and retry the same link on `RATE_LIMITED` (up to 3 times), and stop at the first Free-plan limit refusal. **Stop** finishes the link in flight. The summary counts saved, already saved, failed (listed, with a retry for just those) and not saved because of a limit or Stop. On the Free plan the dialog shows the saves left this month from `GET /users/me` (phone and web together), updated after each save and re-read after a batch.
 
+### 3.5 Finding things on the web (#16)
+
+The toolbar above the web Library (`web/src/components/LibraryToolbar.tsx`) has search, a Filter button, the sort and a Grid/List switch. The rules are the phone's, in `web/src/lib/libraryFilter.ts`:
+
+- **Search** matches title, creator, summary, note, tags and link, ignoring case, and ignores the open Category (results come from every Category). Choosing a Category clears it, and so do Esc and the × in the box. Matches are highlighted in titles and summaries; a note match shows a short "Your note:" excerpt on the card. The heading reads `Results for "…"` with a count. The list follows the box through `useDeferredValue` rather than a timer, so typing never waits on a 500-card redraw; cards are memoised.
+- **Filters**: Status and Platform chips are independent; each applies only when something is chosen. The Platform chips list only platforms the Library contains. The Filter button shows how many are on.
+- **Sort** is server-side, like the phone: changing it re-runs `GET /saves?sort=…&limit=500` (only the newest request's answer is used, so two quick changes can't arrive out of order). Smart sort is therefore the same order the phone gets.
+- **Sort and view are Device preferences**, kept in this browser's `localStorage` (`oshi.library.sort`, `oshi.library.view`) and read before the first load, so a reload doesn't fetch twice. They never reach the server and don't change the phone or another browser. Blocked storage falls back to AI Recommended and Grid.
+- **Empty states**, each worded for its cause: no Saves yet; `No results for "…"` (with **Clear search**, or **Clear search and filters**); "No saves match these filters" (with **Clear filters**); "Nothing in <Category> yet".
+
 ## 4. Realtime
 
 `services/realtime.ts` (ADR-0013) owns one app-global channel, `library-sync:<userId>`, with `postgres_changes` on `saves` and `categories` (insert, update, delete; inserts and updates filtered to the person's `user_id`, deletes unfiltered because Supabase can't filter them). Each event becomes one savesStore call, which re-derives the visible list once (ADR-0012):
@@ -197,3 +207,4 @@ Root gate: `Main` renders only when `session !== null` **AND** `onboardingStore.
 | 1.6 | 2026-11-24 16:23 | Banner audiences (ADR-0023), downgraded save block, server-side analytics. |
 | 1.7 | 2026-11-30 13:30 | Search covers notes and every category, highlights title matches, has a no-results state (FIX-20261130-02). |
 | 1.8 | 2026-12-02 | Web reading panel (§3.3, #14) and adding links on the web (§3.4, #15). |
+| 1.9 | 2026-12-02 | Search, filters, sort and view on the web (§3.5, #16). |

@@ -156,6 +156,85 @@
   color: var(--color-text-muted);
 }
 
+/* Search matches (PRD §3.3.8) */
+.mark {
+  background: var(--color-search-highlight);
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
+.noteMatch {
+  font: var(--text-body-small);
+  color: var(--color-text-secondary);
+  padding: var(--space-xs) var(--space-sm);
+  border-left: 3px solid var(--color-search-highlight);
+  background: var(--color-background);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  overflow-wrap: anywhere;
+}
+
+.noteLabel {
+  font-weight: 600;
+}
+
+/* List view (#16): a row with a small thumbnail */
+.card[data-variant='list'] {
+  flex-direction: row;
+  border-radius: var(--radius-sm);
+}
+
+.card[data-variant='list'] .thumb {
+  width: 176px;
+  flex-shrink: 0;
+  aspect-ratio: 16 / 9;
+  align-self: flex-start;
+}
+
+.card[data-variant='list'] .thumbIcon {
+  font-size: 28px;
+}
+
+.card[data-variant='list'] .statusBadge {
+  top: auto;
+  bottom: var(--space-xs);
+  right: var(--space-xs);
+}
+
+.card[data-variant='list'] .platformBadge {
+  top: var(--space-xs);
+  left: var(--space-xs);
+}
+
+.card[data-variant='list'] .body {
+  padding: var(--space-sm) var(--space-md);
+  min-width: 0;
+}
+
+.card[data-variant='list'] .title {
+  -webkit-line-clamp: 1;
+}
+
+.card[data-variant='list'] .summary {
+  -webkit-line-clamp: 1;
+}
+
+.card[data-variant='list'] .meta {
+  justify-content: flex-start;
+  gap: var(--space-md);
+  padding-top: var(--space-xs);
+}
+
+@media (max-width: 600px) {
+  .card[data-variant='list'] .thumb {
+    width: 112px;
+  }
+
+  .card[data-variant='list'] .platformBadge {
+    display: none;
+  }
+}
+
 .category {
   font-weight: 600;
   color: var(--color-text-secondary);

@@ -50,10 +50,10 @@ Query parameters:
 Parameter	Type & Description
 category_id	UUID — filter by category. Omit for 'All' tab.
 status	string — 'unread', 'done', 'skipped'. Omit for all statuses.
-sort	string — 'ai_recommended', 'recent', 'oldest', 'shortest', 'manual'. Default: 'ai_recommended'
+sort	string — 'ai_recommended', 'recent', 'oldest', 'shortest', 'manual'. Default: 'ai_recommended'. The phone app and the web app each send the person's sort, a Device preference kept on that device (the phone in AsyncStorage, the web in the browser's localStorage); it is never stored on the server, so each device keeps its own.
 search	string — searches title, summary, notes, tags, creator_name
 cursor	UUID — last save ID from previous page for pagination
-limit	integer — default 20, max 50
+limit	integer — default 20, max 500. The phone app and the web app ask for 500 with no category_id, status or search, and filter in memory (ADR-0001).
 Response 200:
 { "saves": [     { "id": "uuid", "url": "...", "title": "How to think like Elon Musk",       "summary": "Five mental models used by top entrepreneurs.",       "thumbnail_url": "https://...", "platform": "youtube",       "content_type": "long_video", "category": { "id": "uuid", "name": "Business" },       "tags": ["business", "mindset", "productivity"],       "creator_name": "Valuetainment", "estimated_time_seconds": 840,       "processing_status": "complete", "status": "unread",       "link_status": "active", "saved_at": "2026-02-14T19:30:00Z",       "ai_confidence_score": 0.94 }   ],   "next_cursor": "uuid-of-last-item",   "total_count": 47,   "has_more": true }
 PATCH /saves/:id

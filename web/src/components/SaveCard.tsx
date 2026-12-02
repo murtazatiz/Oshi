@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { formatShortDate, hostnameOf } from '@/lib/format';
+import { snippetAround, splitForHighlight, type ViewMode } from '@/lib/libraryFilter';
 import { getPlatformMeta } from '@/lib/platforms';
 import type { Save } from '@/lib/types';
 import styles from './SaveCard.module.css';
@@ -10,10 +11,34 @@ interface SaveCardProps {
   save: Save;
   isSelected: boolean;
   onOpen: (id: string) => void;
+  /** The Library search; matches are highlighted (PRD §3.3.8) */
+  searchQuery: string;
+  variant: ViewMode;
 }
 
-/** One Save in the Library grid. Clicking anywhere on it opens the reading panel. */
-export function SaveCard({ save, isSelected, onOpen }: SaveCardProps) {
+/** Text with every match of the search marked. */
+function Highlighted({ text, query }: { text: string; query: string }) {
+  return (
+    <>
+      {splitForHighlight(text, query).map((part, i) =>
+        part.isMatch ? (
+          <mark key={i} className={styles.mark}>
+            {part.text}
+          </mark>
+        ) : (
+          part.text
+        ),
+      )}
+    </>
+  );
+}
+
+/**
+ * One Save in the Library, as a grid card or a list row. Clicking anywhere on
+ * it opens the reading panel. Memoised: a search or a live change re-renders
+ * only the cards it touches.
+ */
+export const SaveCard = memo(function SaveCard({ save, isSelected, onOpen, searchQuery, variant }: SaveCardProps) {
   const platform = getPlatformMeta(save.platform);
   const [hasImageFailed, setHasImageFailed] = useState(false);
 
@@ -21,10 +46,16 @@ export function SaveCard({ save, isSelected, onOpen }: SaveCardProps) {
   const hasFailed = save.processing_status === 'failed';
   const showImage = Boolean(save.thumbnail_url) && !hasImageFailed;
   const title = save.title?.trim() || hostnameOf(save.url);
+  const query = searchQuery.trim();
+  const noteMatch =
+    query && save.user_note && save.user_note.toLowerCase().includes(query.toLowerCase())
+      ? snippetAround(save.user_note, query)
+      : null;
 
   return (
     <article
       className={styles.card}
+      data-variant={variant}
       data-status={save.status}
       data-selected={isSelected || undefined}
       data-save-id={save.id}
@@ -66,7 +97,7 @@ export function SaveCard({ save, isSelected, onOpen }: SaveCardProps) {
             onClick={() => onOpen(save.id)}
             aria-current={isSelected || undefined}
           >
-            {title}
+            <Highlighted text={title} query={query} />
           </button>
         </h3>
 
@@ -76,7 +107,16 @@ export function SaveCard({ save, isSelected, onOpen }: SaveCardProps) {
           </p>
         )}
         {hasFailed && <p className={styles.failed}>Couldn&apos;t process this link</p>}
-        {!isProcessing && !hasFailed && save.summary && <p className={styles.summary}>{save.summary}</p>}
+        {!isProcessing && !hasFailed && save.summary && (
+          <p className={styles.summary}>
+            <Highlighted text={save.summary} query={query} />
+          </p>
+        )}
+        {noteMatch && (
+          <p className={styles.noteMatch}>
+            <span className={styles.noteLabel}>Your note:</span> <Highlighted text={noteMatch} query={query} />
+          </p>
+        )}
 
         <p className={styles.meta}>
           {save.category && <span className={styles.category}>{save.category.name}</span>}
@@ -85,4 +125,4 @@ export function SaveCard({ save, isSelected, onOpen }: SaveCardProps) {
       </div>
     </article>
   );
-}
+});

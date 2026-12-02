@@ -18,6 +18,9 @@
  * changed and shows a friendly message (ADR-0002's spirit: never lose what's
  * on screen). Making or renaming a Category waits for the server instead, so
  * its dialog can keep what was typed if it fails.
+ *
+ * Settings (#18) change the same profile and Categories, so they live here too:
+ * the Library and Settings always agree, and moving between them costs nothing.
  */
 import { create } from 'zustand';
 import type { AddOutcome } from './addLinks';
@@ -37,6 +40,8 @@ import type {
   ListCategoriesResponse,
   ListSavesResponse,
   Profile,
+  ReminderDay,
+  ReminderSettingsResponse,
   Save,
   SaveStatus,
   SignalResponse,
@@ -49,6 +54,9 @@ export type CategoryOutcome =
   | { kind: 'done'; category: Category }
   | { kind: 'limit'; message: string }
   | { kind: 'failed'; message: string };
+
+/** How a Settings change went (#18). */
+export type SettingsOutcome = { kind: 'done' } | { kind: 'failed'; message: string };
 
 /** The message at the bottom of the screen: an undo offer, news, or an error. */
 export type Toast =
@@ -90,7 +98,8 @@ interface LibraryActions {
   load: (opts?: { signal?: AbortSignal }) => Promise<void>;
   /** Re-read Categories only: counts, order, and ones made elsewhere. */
   refreshCategories: () => Promise<void>;
-  loadProfile: () => Promise<void>;
+  /** GET /users/me. Resolves false if it failed (what's on screen stays). */
+  loadProfile: () => Promise<boolean>;
   /** Open a Category (null: All saves). Clears the search, which would hide it. */
   setActiveCategory: (id: string | null) => void;
   setSearchQuery: (query: string) => void;
@@ -130,6 +139,22 @@ interface LibraryActions {
   deleteCategory: (id: string) => Promise<void>;
   /** Swap places with the Category above or below, as on the phone. */
   moveCategory: (id: string, direction: 'up' | 'down') => Promise<void>;
+
+  // Settings (#18)
+  /** PATCH /users/me: the display name. */
+  saveDisplayName: (name: string) => Promise<SettingsOutcome>;
+  /** PATCH /users/me: the analytics opt-out (ADR-0024). Optimistic, like a switch should be. */
+  setAnalyticsOptOut: (isOptedOut: boolean) => Promise<SettingsOutcome>;
+  /** POST /users/avatar with a JPEG from lib/avatar.ts. */
+  uploadAvatar: (photo: Blob) => Promise<SettingsOutcome>;
+  /** PATCH /notifications/settings: time (UTC), days, Morning Digest (Pro). */
+  saveReminders: (changes: {
+    reminder_time?: string;
+    reminder_days?: ReminderDay[];
+    morning_digest?: boolean;
+  }) => Promise<SettingsOutcome>;
+  /** PATCH /categories/:id: a Category's own reminder time (UTC, Pro), or null for none. */
+  setCategoryReminder: (id: string, time: string | null) => Promise<SettingsOutcome>;
 
   // Live changes (lib/realtime.ts)
   /** Merge a whole Save, or add it on top when it's new here. */
@@ -190,6 +215,12 @@ function withoutMissingCategory(s: LibraryState, categories: Category[]): Partia
 function failure(err: unknown, fallback: string): string {
   if (err instanceof ApiError && err.code === 'NETWORK_ERROR') return `${fallback} Check your connection and try again.`;
   return `${fallback} Please try again.`;
+}
+
+/** How a failed Settings change reads; a Pro-only refusal says so. */
+function settingsFailure(err: unknown, fallback: string, proMessage?: string): SettingsOutcome {
+  if (proMessage && err instanceof ApiError && err.code === 'FORBIDDEN') return { kind: 'failed', message: proMessage };
+  return { kind: 'failed', message: failure(err, fallback) };
 }
 
 /** How a failed create or edit of a Category reads in its dialog. */
@@ -334,8 +365,10 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
     async loadProfile() {
       try {
         set({ profile: await api<Profile>('/users/me') });
+        return true;
       } catch {
         // Plan-dependent extras (tags) stay hidden until it loads.
+        return false;
       }
     },
 
@@ -645,6 +678,70 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
         set({ toast: errorToast(failure(err, `Couldn't move ${moved.name}.`)) });
         // One of the two may have gone through: the server's order wins.
         void get().refreshCategories();
+      }
+    },
+
+    async saveDisplayName(name) {
+      try {
+        const updated = await api<Partial<Profile>>('/users/me', { method: 'PATCH', body: { display_name: name.trim() } });
+        set((s) => (s.profile ? { profile: { ...s.profile, ...updated } } : {}));
+        return { kind: 'done' };
+      } catch (err) {
+        return settingsFailure(err, "Couldn't save your name.");
+      }
+    },
+
+    async setAnalyticsOptOut(isOptedOut) {
+      const before = get().profile?.analytics_opt_out ?? false;
+      set((s) => (s.profile ? { profile: { ...s.profile, analytics_opt_out: isOptedOut } } : {}));
+      try {
+        await api('/users/me', { method: 'PATCH', body: { analytics_opt_out: isOptedOut } });
+        return { kind: 'done' };
+      } catch (err) {
+        set((s) => (s.profile ? { profile: { ...s.profile, analytics_opt_out: before } } : {}));
+        return settingsFailure(err, "Couldn't save that choice.");
+      }
+    },
+
+    async uploadAvatar(photo) {
+      const form = new FormData();
+      form.append('avatar', photo, 'profile.jpg');
+      try {
+        const { avatar_url } = await api<{ avatar_url: string }>('/users/avatar', { method: 'POST', body: form });
+        set((s) => (s.profile ? { profile: { ...s.profile, avatar_url } } : {}));
+        return { kind: 'done' };
+      } catch (err) {
+        if (err instanceof ApiError && err.code === 'VALIDATION_ERROR') {
+          return { kind: 'failed', message: "Oshi couldn't use that photo. Please try another one." };
+        }
+        return settingsFailure(err, "Couldn't upload your photo.");
+      }
+    },
+
+    async saveReminders(changes) {
+      try {
+        const saved = await api<ReminderSettingsResponse>('/notifications/settings', { method: 'PATCH', body: changes });
+        set((s) => (s.profile ? { profile: { ...s.profile, ...saved } } : {}));
+        return { kind: 'done' };
+      } catch (err) {
+        return settingsFailure(err, "Couldn't save your reminders.", 'The Morning Digest comes with Oshi Pro.');
+      }
+    },
+
+    async setCategoryReminder(id, time) {
+      const name = get().categories.find((c) => c.id === id)?.name ?? 'this Category';
+      try {
+        await api<Category>(`/categories/${id}`, { method: 'PATCH', body: { reminder_override_time: time } });
+        applyLive((s) => ({
+          categories: s.categories.map((c) => (c.id === id ? { ...c, reminder_override_time: time } : c)),
+        }));
+        return { kind: 'done' };
+      } catch (err) {
+        return settingsFailure(
+          err,
+          `Couldn't save the reminder for ${name}.`,
+          'Category reminder times come with Oshi Pro.',
+        );
       }
     },
 

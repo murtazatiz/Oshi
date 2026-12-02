@@ -6,8 +6,8 @@
  * apps, so every component reads these variables and never hardcodes a
  * colour or size. Replace this file and the whole web app changes.
  *
- * Light/dark follows the operating system for now (PRD §3.7). A manual choice
- * (a Device preference stored in the browser) arrives with the settings ticket.
+ * Light/dark follows the operating system (PRD §3.7). A manual choice would be
+ * a Device preference stored in the browser; it's left for the UI overhaul.
  */
 
 :root {
@@ -32,6 +32,9 @@
   --color-warning-surface: rgba(245, 158, 11, 0.12);
   --color-error-surface: rgba(239, 68, 68, 0.08);
   --color-scrim: rgba(0, 0, 0, 0.35);
+  /* QR codes stay dark on light in both themes, for phone cameras */
+  --color-qr-dark: #000000;
+  --color-qr-light: #ffffff;
 
   /* §7.2 Typography — Sora for display, Inter for everything else */
   --font-display: var(--font-sora), system-ui, sans-serif;
@@ -63,6 +66,8 @@
   --shadow-panel: -8px 0 24px rgba(0, 0, 0, 0.15);
   /* Menus and small pop-ups that float over the page */
   --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.14);
+  /* The round knob of an on/off switch */
+  --shadow-switch-thumb: 0 1px 3px rgba(0, 0, 0, 0.25);
 
   /* Web layout */
   --sidebar-width: 260px;

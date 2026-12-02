@@ -85,6 +85,7 @@ function formatUser(user: {
   reminderDays: unknown;
   morningDigest: boolean;
   trialStartedAt: Date | null;
+  analyticsOptOut: boolean;
 }): Record<string, unknown> {
   const out: Record<string, unknown> = {
     id: user.id,
@@ -102,6 +103,8 @@ function formatUser(user: {
     reminder_time: user.reminderTime,
     reminder_days: user.reminderDays,
     morning_digest: user.morningDigest,
+    // The web app's Privacy switch reads it (#18, ADR-0024).
+    analytics_opt_out: user.analyticsOptOut,
   };
 
   if (user.displayName !== null) out.display_name = user.displayName;
@@ -132,6 +135,7 @@ const userSelect = {
   reminderDays: true,
   morningDigest: true,
   trialStartedAt: true,
+  analyticsOptOut: true,
 } as const;
 
 // Extended select for GET /users/me — includes fields needed for computed flags

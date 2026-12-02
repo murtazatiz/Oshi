@@ -1,9 +1,11 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { AddLinksDialog } from '@/components/AddLinksDialog';
+import { Avatar } from '@/components/Avatar';
 import { CategoryFormDialog, DeleteCategoryDialog } from '@/components/CategoryDialogs';
 import { CategorySidebar } from '@/components/CategorySidebar';
 import { LibraryToolbar } from '@/components/LibraryToolbar';
@@ -15,6 +17,7 @@ import { categoriesLeft, DEFAULT_CATEGORY_EMOJI } from '@/lib/categoryRules';
 import { hasActiveFilters } from '@/lib/libraryFilter';
 import { hasProFeatures, selectVisibleSaves, useLibraryStore } from '@/lib/libraryStore';
 import { FREE_MONTHLY_SAVE_LIMIT } from '@/lib/limits';
+import { resetPresence, startPresence } from '@/lib/presence';
 import { startLiveUpdates } from '@/lib/realtime';
 import { getSupabase } from '@/lib/supabase/client';
 import styles from './library.module.css';
@@ -111,6 +114,8 @@ export function LibraryView() {
   useEffect(() => {
     const controller = new AbortController();
     let stopLiveUpdates: (() => void) | null = null;
+    // "Opened Oshi", so a phone reminder due soon is skipped (#18).
+    const stopPresence = startPresence();
     // This browser's sort and view first, so the first load is already in the right order.
     actions.restorePreferences();
     void load({ signal: controller.signal });
@@ -124,6 +129,7 @@ export function LibraryView() {
       });
     return () => {
       controller.abort();
+      stopPresence();
       stopLiveUpdates?.();
     };
   }, [load, loadProfile, actions]);
@@ -232,6 +238,7 @@ export function LibraryView() {
     // Removing the channel (on unmount) stops events; this closes the socket too.
     void supabase.realtime.disconnect();
     reset();
+    resetPresence();
     router.replace('/sign-in');
     router.refresh();
   }
@@ -249,7 +256,10 @@ export function LibraryView() {
           >
             <span aria-hidden="true">+</span> Add links
           </button>
-          {email && <span className={styles.email}>{email}</span>}
+          <Link href="/settings" className={styles.settingsLink}>
+            <Avatar size="small" name={profile?.display_name || profile?.email || email || '?'} url={profile?.avatar_url} />
+            <span className={styles.settingsLabel}>Settings</span>
+          </Link>
           <button type="button" className={styles.signOut} onClick={() => void handleSignOut()} disabled={isSigningOut}>
             {isSigningOut ? 'Signing out…' : 'Sign out'}
           </button>

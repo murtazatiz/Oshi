@@ -26,6 +26,10 @@ project as the phone app. Setup takes about 10 minutes.
    | `NEXT_PUBLIC_SUPABASE_URL` | Supabase dashboard → Project Settings → API → **Project URL** (same as the app's `EXPO_PUBLIC_SUPABASE_URL`) |
    | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase dashboard → Project Settings → API → **anon public** key (same as the app's `EXPO_PUBLIC_SUPABASE_ANON_KEY`). Never the `service_role` key |
 
+   Later, once the phone app is in the stores, add `NEXT_PUBLIC_APP_STORE_URL` and `NEXT_PUBLIC_PLAY_STORE_URL`
+   (each store page's `https://` address) and redeploy. Settings then shows the store links, and its QR code sends
+   a phone straight to its store. Until then both say "Coming soon".
+
 5. Click **Deploy**. After a minute or two Vercel shows the address, e.g. `https://oshi-web.vercel.app`.
    Copy it (no trailing slash).
 6. **Let the backend accept the web app:** Render dashboard → `oshi-backend` → **Environment** → add

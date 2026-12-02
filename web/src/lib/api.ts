@@ -30,6 +30,7 @@ type Query = Record<string, string | number | undefined>;
 export interface ApiRequest {
   method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   query?: Query;
+  /** Sent as JSON, or as multipart when it's FormData (the profile photo, #18) */
   body?: unknown;
   signal?: AbortSignal;
 }
@@ -73,14 +74,16 @@ function buildUrl(path: string, query?: Query): string {
 
 async function send(path: string, req: ApiRequest, token: string | null): Promise<Response> {
   const headers: Record<string, string> = { Accept: 'application/json' };
-  if (req.body !== undefined) headers['Content-Type'] = 'application/json';
+  const isForm = req.body instanceof FormData;
+  // FormData sets its own multipart Content-Type, boundary included.
+  if (req.body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
   if (token) headers['Authorization'] = `Bearer ${token}`;
 
   try {
     return await fetch(buildUrl(path, req.query), {
       method: req.method ?? 'GET',
       headers,
-      ...(req.body !== undefined ? { body: JSON.stringify(req.body) } : {}),
+      ...(req.body !== undefined ? { body: isForm ? (req.body as FormData) : JSON.stringify(req.body) } : {}),
       ...(req.signal ? { signal: req.signal } : {}),
     });
   } catch (err) {

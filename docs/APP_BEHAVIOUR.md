@@ -132,6 +132,18 @@ The web sidebar (`web/src/components/CategorySidebar.tsx`) has **New Category** 
 - **Move up/down** is optimistic and uses the phone's rule: swap the two `sort_order` values. If they're equal, it renumbers the list instead. On failure the order is put back and re-read from the server.
 - Offline, New Category and the ⋯ buttons are disabled. Changes made on the phone arrive live (§4).
 
+### 3.7 Settings on the web (#18)
+
+`/settings` (`web/src/app/settings/`), reached from the avatar and **Settings** link in the Library header. Everything on it is Account data, read and written through the same endpoints as the phone, so changes show in the phone app (after a refresh until account data is live).
+
+- **Profile:** name (`PATCH /users/me { display_name }`, 1–100 characters, trimmed) and photo. The web cuts the photo to a 600×600 square from the middle and sends it as a JPEG under 600 KB (`POST /users/avatar`, multipart field `avatar`). The phone sends a 600px-wide JPEG; both show it in a circle. Without a photo, both apps show initials.
+- **Reminders:** a note that reminders arrive as notifications in the phone app, with a QR code and store links. Its wording depends on `has_push_token` and `notification_permission`. The QR code opens `/get-the-app`, a public page that sends a phone to its store once `NEXT_PUBLIC_APP_STORE_URL` / `NEXT_PUBLIC_PLAY_STORE_URL` are set (otherwise "Coming soon"). Time and days follow the phone's rules exactly (`web/src/lib/reminderTime.ts` mirrors `app/src/utils/reminderTime.ts`): the browser's local time becomes UTC `HH:MM:00+00` using today's offset, days are sent as chosen, and at least one day is needed. One **Save reminders** sends only what changed: `PATCH /notifications/settings` for time, days and the Morning Digest, and `PATCH /categories/:id { reminder_override_time }` per Category (`null` clears it). What fails stays as typed, to try again.
+- **Pro-only controls** (Morning Digest, Category reminders) show locked with a Pro badge on the Free plan, as on the phone, which reads the Digest as off there. Buying Pro on the web comes later (#20); for now the page points to the phone app.
+- **Plan:** the phone's plan names and words. A Trial shows days left (the stored expiry, else `trial_started_at` + 7 days, rounded up). The Free plan shows saves used this month (phone and web together) and custom Categories used.
+- **Privacy:** **Share anonymous usage data** sets `analytics_opt_out` on the account (ADR-0024) the moment it's switched, and switches back if that fails. The phone keeps its own per-device switch.
+- **"Opened Oshi" from the web** (`web/src/lib/presence.ts`): Library and Settings send `PATCH /users/me { last_opened_at, timezone }` on load, when the tab becomes visible, and on clicks and key presses, at most once every 5 minutes. So recent web use skips a phone reminder due within 2 hours (§8), and the Morning Digest uses the browser's time zone. If the server refuses the zone name, it is dropped and the time still goes.
+- Offline: a banner shows and nothing can be saved.
+
 ## 4. Realtime
 
 `services/realtime.ts` (ADR-0013) owns one app-global channel, `library-sync:<userId>`, with `postgres_changes` on `saves` and `categories` (insert, update, delete; inserts and updates filtered to the person's `user_id`, deletes unfiltered because Supabase can't filter them). Each event becomes one savesStore call, which re-derives the visible list once (ADR-0012):
@@ -166,7 +178,7 @@ Root gate: `Main` renders only when `session !== null` **AND** `onboardingStore.
 
 ## 8. Notifications & reminder engine
 
-- Cron (`cron/scheduler.ts`, UTC) runs **every minute**: users whose `reminder_time` HH:MM matches now and whose `reminder_days` includes today get a push — **skipped** if they have zero unread saves or opened the app in the last 2 hours. Notification deep-links to the category with most unread (`oshi://library/:slug`); opens are logged via `POST /notifications/log-open`.
+- Cron (`cron/scheduler.ts`, UTC) runs **every minute**: users whose `reminder_time` HH:MM matches now and whose `reminder_days` includes today get a push — **skipped** if they have zero unread saves or opened Oshi in the last 2 hours (`users.last_opened_at`, which the web app reports too, §3.7). Notification deep-links to the category with most unread (`oshi://library/:slug`); opens are logged via `POST /notifications/log-open`.
 - **Per-category reminders (Pro, PRD §3.7.2):** a category with `reminder_override_time` gets its own push at that time, on the user's reminder days and under the same skip rules. Pro users' daily reminder then features only categories without their own time. Overrides left after a downgrade are ignored, not deleted. Set from Settings → edit category.
 - **Taps:** every push carries `{ url, notification_log_id, notification_type }` (ADR-0022). A tap opens `url` through the navigation linking config, both cold and warm, and calls `POST /notifications/log-open`. Times are edited in local time and stored in UTC via `utils/reminderTime`.
 - Monthly cron `0 0 1 * *` resets every user's `items_saved_this_month` to 0.
@@ -220,3 +232,4 @@ Root gate: `Main` renders only when `session !== null` **AND** `onboardingStore.
 | 1.8 | 2026-12-02 | Web reading panel (§3.3, #14) and adding links on the web (§3.4, #15). |
 | 1.9 | 2026-12-02 | Search, filters, sort and view on the web (§3.5, #16). |
 | 2.0 | 2026-12-02 | Managing Categories on the web (§3.6, #17). |
+| 2.1 | 2026-12-02 | Settings on the web, and the web reporting "opened Oshi" (§3.7, §8, #18). |

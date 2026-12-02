@@ -23,3 +23,23 @@ export function supabaseUrl(): string {
 export function supabaseAnonKey(): string {
   return required('NEXT_PUBLIC_SUPABASE_ANON_KEY', process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
 }
+
+/** An optional https address from the environment, or null when unset or not https. */
+function optionalHttpsUrl(value: string | undefined): string | null {
+  if (!value) return null;
+  try {
+    return new URL(value).protocol === 'https:' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The phone app's App Store page (#18); null until it's listed. */
+export function appStoreUrl(): string | null {
+  return optionalHttpsUrl(process.env.NEXT_PUBLIC_APP_STORE_URL);
+}
+
+/** The phone app's Google Play page (#18); null until it's listed. */
+export function playStoreUrl(): string | null {
+  return optionalHttpsUrl(process.env.NEXT_PUBLIC_PLAY_STORE_URL);
+}

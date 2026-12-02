@@ -5,9 +5,15 @@ import { safeNextPath } from './lib/safeRedirect';
 
 /** Pages a signed-out visitor may see. Everything else needs a session. */
 const PUBLIC_PATHS = ['/sign-in'];
+/** Pages for everyone, signed in or not: no session check, no redirect (#18). */
+const OPEN_PATHS = ['/get-the-app'];
+
+function matches(paths: string[], pathname: string): boolean {
+  return paths.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+}
 
 function isPublic(pathname: string): boolean {
-  return PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+  return matches(PUBLIC_PATHS, pathname);
 }
 
 /**
@@ -17,6 +23,8 @@ function isPublic(pathname: string): boolean {
  * browser calls the Express API directly (ADR-0027).
  */
 export async function proxy(request: NextRequest): Promise<NextResponse> {
+  if (matches(OPEN_PATHS, request.nextUrl.pathname)) return NextResponse.next({ request });
+
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(supabaseUrl(), supabaseAnonKey(), {

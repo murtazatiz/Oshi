@@ -293,6 +293,13 @@ offline queue.
   `CategoryDialogs.tsx`, rules in `lib/categoryRules.ts`): new, edit, reorder,
   delete from the sidebar's ⋯ menu. "Other" keeps its name and can't be
   deleted (the server finds it by name); duplicate names are refused.
+- **Settings** (`app/settings/`, actions in `libraryStore`): profile, reminders,
+  plan, privacy. Reminder times go through `lib/reminderTime.ts`, the web copy
+  of the phone's `utils/reminderTime.ts`: never send a local time as "+00".
+  Pro-only controls are locked unless `hasProFeatures`. `lib/presence.ts` sends
+  `last_opened_at` + `timezone` (at most every 5 min) from signed-in pages only,
+  so web use skips a phone reminder due within 2h. `/get-the-app` (the Settings
+  QR code's target) is in `proxy.ts`'s `OPEN_PATHS`: no session needed.
 - **Live Sync:** `lib/realtime.ts` follows the same rules as the phone's
   `services/realtime.ts` (channel `library-sync:<userId>`, API contract §8).
   It also reloads when the channel rejoins, when the tab becomes visible after
@@ -356,6 +363,8 @@ exactly; without it the web app is refused).
 **Web** (`web/.env.local` locally, Vercel env vars in production; template in
 `web/.env.example`): `NEXT_PUBLIC_API_BASE_URL`, `NEXT_PUBLIC_SUPABASE_URL`,
 `NEXT_PUBLIC_SUPABASE_ANON_KEY` — the same values the phone app uses.
+Optional: `NEXT_PUBLIC_APP_STORE_URL`, `NEXT_PUBLIC_PLAY_STORE_URL` (the phone
+app's store pages; until set, Settings and `/get-the-app` say "coming soon").
 
 ## External services
 Supabase (Postgres + Auth + Storage + Realtime), Redis (BullMQ), OpenAI

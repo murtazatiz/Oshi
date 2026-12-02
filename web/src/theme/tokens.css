@@ -61,6 +61,8 @@
   /* §7.3 Shadow */
   --shadow-card: 0 2px 12px rgba(0, 0, 0, 0.08);
   --shadow-panel: -8px 0 24px rgba(0, 0, 0, 0.15);
+  /* Menus and small pop-ups that float over the page */
+  --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.14);
 
   /* Web layout */
   --sidebar-width: 260px;
@@ -85,6 +87,7 @@
     --color-sidebar-active: rgba(233, 69, 96, 0.18);
     --shadow-card: 0 2px 12px rgba(0, 0, 0, 0.4);
     --shadow-panel: -8px 0 24px rgba(0, 0, 0, 0.5);
+    --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.55);
     --color-scrim: rgba(0, 0, 0, 0.55);
 
     color-scheme: dark;

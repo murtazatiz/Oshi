@@ -1,0 +1,94 @@
+.trigger {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.trigger:hover:not(:disabled),
+.trigger[data-open] {
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  box-shadow: var(--shadow-card);
+}
+
+.trigger:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.trigger:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+.menu {
+  position: fixed;
+  z-index: 60;
+  min-width: 200px;
+  padding: var(--space-xs);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-popover);
+  display: flex;
+  flex-direction: column;
+  animation: appear 0.12s ease-out;
+}
+
+.item {
+  min-height: 40px;
+  padding: 0 var(--space-md);
+  border: none;
+  border-radius: 6px;
+  background: none;
+  font: var(--text-body-small);
+  color: var(--color-text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.item:hover:not([aria-disabled]),
+.item:focus-visible {
+  background: var(--color-sidebar-active);
+  outline: none;
+}
+
+.item[data-danger] {
+  color: var(--color-error);
+  margin-top: var(--space-xs);
+  position: relative;
+}
+
+/* A thin line between moving and deleting */
+.item[data-danger]::before {
+  content: '';
+  position: absolute;
+  top: calc(-1 * var(--space-xs) / 2 - 1px);
+  left: var(--space-sm);
+  right: var(--space-sm);
+  border-top: 1px solid var(--color-border);
+}
+
+.item[aria-disabled] {
+  color: var(--color-text-muted);
+  cursor: default;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu {
+    animation: none;
+  }
+}

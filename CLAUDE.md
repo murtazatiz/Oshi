@@ -289,6 +289,10 @@ offline queue.
   (search ignores the open Category). Filtering is in memory; a sort change
   re-fetches `GET /saves?sort=`. Sort and view are Device preferences in
   `localStorage`, never sent to the server.
+- **Categories** (`components/CategorySidebar.tsx`, `CategoryMenu.tsx`,
+  `CategoryDialogs.tsx`, rules in `lib/categoryRules.ts`): new, edit, reorder,
+  delete from the sidebar's ⋯ menu. "Other" keeps its name and can't be
+  deleted (the server finds it by name); duplicate names are refused.
 - **Live Sync:** `lib/realtime.ts` follows the same rules as the phone's
   `services/realtime.ts` (channel `library-sync:<userId>`, API contract §8).
   It also reloads when the channel rejoins, when the tab becomes visible after

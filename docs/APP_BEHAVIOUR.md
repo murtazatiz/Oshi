@@ -121,6 +121,17 @@ The toolbar above the web Library (`web/src/components/LibraryToolbar.tsx`) has 
 - **Sort and view are Device preferences**, kept in this browser's `localStorage` (`oshi.library.sort`, `oshi.library.view`) and read before the first load, so a reload doesn't fetch twice. They never reach the server and don't change the phone or another browser. Blocked storage falls back to AI Recommended and Grid.
 - **Empty states**, each worded for its cause: no Saves yet; `No results for "…"` (with **Clear search**, or **Clear search and filters**); "No saves match these filters" (with **Clear filters**); "Nothing in <Category> yet".
 
+### 3.6 Managing Categories on the web (#17)
+
+The web sidebar (`web/src/components/CategorySidebar.tsx`) has **New Category** at the bottom, and a "⋯" button on each Category that takes the count's place while the row is pointed at or focused (always shown on touch screens). Its menu (`CategoryMenu.tsx`, a keyboard-usable menu button) offers **Edit name and emoji**, **Move up**, **Move down** and **Delete…**. The rules are in `web/src/lib/categoryRules.ts`; the dialogs in `CategoryDialogs.tsx`.
+
+- **New and edit** wait for the server (`POST` / `PATCH /categories`), so a failure keeps what was typed in the dialog. Name: up to 40 characters (the phone's limit). Emoji: 32 ready-made choices, or any one typed (a flag or joined emoji counts as one). A new Category goes at the end of the list, and the server's AI offers it for the next Saves straight away (ADR-0003).
+- **"Other"** can't be deleted, as on the phone. On the web its name can't be changed either ("Change emoji" only), because the server finds it by name when a Category is deleted and as the AI's fallback. A name another Category already has (ignoring case) is refused, because the AI matches names ignoring case. These two are web guards; the phone and server don't check them yet.
+- **Free plan**: the dialog shows how many of the 3 custom Categories are left (the 11 defaults never count, ADR-0019). With none left, **New Category** shows a Pro badge and the dialog explains the limit instead of the form; this is decided when it opens. If the server still refuses (`CATEGORY_LIMIT_REACHED`, e.g. one made on the phone that hasn't arrived yet), the dialog switches to the same explanation. Pro and Trial have no limit.
+- **Delete** asks first ("Delete "X"? Its N Saves will move to Other"), with Cancel focused. Then it's optimistic: the Category goes, its Saves show Other, Other's counts go up, and an open Category goes back to All saves. If the DELETE fails, all of it is put back and a toast says so; a 404 (already deleted elsewhere) counts as done.
+- **Move up/down** is optimistic and uses the phone's rule: swap the two `sort_order` values. If they're equal, it renumbers the list instead. On failure the order is put back and re-read from the server.
+- Offline, New Category and the ⋯ buttons are disabled. Changes made on the phone arrive live (§4).
+
 ## 4. Realtime
 
 `services/realtime.ts` (ADR-0013) owns one app-global channel, `library-sync:<userId>`, with `postgres_changes` on `saves` and `categories` (insert, update, delete; inserts and updates filtered to the person's `user_id`, deletes unfiltered because Supabase can't filter them). Each event becomes one savesStore call, which re-derives the visible list once (ADR-0012):
@@ -208,3 +219,4 @@ Root gate: `Main` renders only when `session !== null` **AND** `onboardingStore.
 | 1.7 | 2026-11-30 13:30 | Search covers notes and every category, highlights title matches, has a no-results state (FIX-20261130-02). |
 | 1.8 | 2026-12-02 | Web reading panel (§3.3, #14) and adding links on the web (§3.4, #15). |
 | 1.9 | 2026-12-02 | Search, filters, sort and view on the web (§3.5, #16). |
+| 2.0 | 2026-12-02 | Managing Categories on the web (§3.6, #17). |

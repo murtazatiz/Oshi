@@ -77,6 +77,8 @@ Free tier: returns 403 CATEGORY_LIMIT_REACHED if user already has 3 custom categ
 Response 201: new category object.
 PATCH /categories/:id
 Request: { name?, emoji?, reminder_override_time?, sort_order? }. reminder_override_time is a Pro per-category reminder (PRD §3.7.2) in UTC "HH:MM:SS+00"; null clears it. Setting one on the free plan returns 403 FORBIDDEN; clearing is always allowed. Response 200: the category with real unread/total counts. (Validation and Pro rule added 2026-11-24.)
+Reordering (phone and web): moving a category up or down sends two PATCHes that swap its sort_order with its neighbour's, so every other category keeps its stored place. The web app, when the two values are equal, sends sort_order for each category whose list position changed instead (added 2026-12-02, #17).
+Names: the server finds "Other" by its name (here in DELETE, and as the AI's fallback), and the AI matches category names ignoring case. The web app therefore never renames "Other" (it sends only emoji for it) and refuses a name another category already has, ignoring case (added 2026-12-02, #17). The server itself doesn't enforce either yet.
 DELETE /categories/:id
 Backend: finds the user's 'Other' category. Moves all saves from deleted category to Other. Then deletes the category. Response 204.
 5. Users Endpoints

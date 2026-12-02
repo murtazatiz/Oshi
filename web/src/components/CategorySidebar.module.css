@@ -11,6 +11,10 @@
   gap: 2px;
 }
 
+.row {
+  position: relative;
+}
+
 .item {
   width: 100%;
   min-height: 44px;
@@ -27,8 +31,14 @@
   color: var(--color-text-primary);
 }
 
-.item:hover {
+.row:hover .item:not(:disabled),
+.row[data-menu-open] .item {
   background: var(--color-sidebar-active);
+}
+
+.item:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
 }
 
 .item[aria-current='page'] {
@@ -50,6 +60,74 @@
 }
 
 .count {
+  min-width: 24px;
+  text-align: right;
   font: var(--text-caption);
   color: var(--color-text-muted);
+}
+
+/* The "⋯" options button (#17) takes the count's place while the row is
+   pointed at, focused with the keyboard, or its menu is open. */
+.more {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  /* An instant swap: a fade would show the count and the button on top of each other. */
+  opacity: 0;
+}
+
+.row:hover .more,
+.row:has(:focus-visible) .more,
+.row[data-menu-open] .more {
+  opacity: 1;
+}
+
+.row[data-manageable]:hover .count,
+.row[data-manageable]:has(:focus-visible) .count,
+.row[data-menu-open] .count {
+  visibility: hidden;
+}
+
+/* Touch screens can't point: the button is always there, after the count. */
+@media (hover: none) {
+  .more {
+    opacity: 1;
+  }
+
+  .row[data-manageable] .item {
+    padding-right: 44px;
+  }
+
+  .row[data-manageable] .count {
+    visibility: visible;
+  }
+}
+
+.newItem {
+  margin-top: var(--space-xs);
+  color: var(--color-text-secondary);
+}
+
+.newItem .emoji {
+  display: grid;
+  place-items: center;
+}
+
+.row:hover .newItem:not(:disabled) {
+  color: var(--color-accent);
+}
+
+.newItem:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.proBadge {
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--color-sidebar-active);
+  color: var(--color-accent);
+  font: var(--text-caption);
+  font-weight: 700;
 }

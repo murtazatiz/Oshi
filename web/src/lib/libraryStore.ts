@@ -13,13 +13,16 @@
  * slower, older response can't wipe out a newer live change.
  *
  * The person's own actions (setStatus, moveToCategory, saveNote, deleteSave,
- * retrySave) are optimistic: the screen changes at once, the request follows,
- * and a failure puts back exactly the fields it changed and shows a friendly
- * message (ADR-0002's spirit: never lose what's on screen).
+ * retrySave, deleteCategory, moveCategory) are optimistic: the screen changes
+ * at once, the request follows, and a failure puts back exactly what it
+ * changed and shows a friendly message (ADR-0002's spirit: never lose what's
+ * on screen). Making or renaming a Category waits for the server instead, so
+ * its dialog can keep what was typed if it fails.
  */
 import { create } from 'zustand';
 import type { AddOutcome } from './addLinks';
 import { api, ApiError } from './api';
+import { isOtherCategory } from './categoryRules';
 import {
   DEFAULT_PREFERENCES,
   filterSaves,
@@ -40,6 +43,12 @@ import type {
 } from './types';
 
 export type LoadState = 'loading' | 'ready' | 'error';
+
+/** How creating or editing a Category went (#17). */
+export type CategoryOutcome =
+  | { kind: 'done'; category: Category }
+  | { kind: 'limit'; message: string }
+  | { kind: 'failed'; message: string };
 
 /** The message at the bottom of the screen: an undo offer, news, or an error. */
 export type Toast =
@@ -112,6 +121,16 @@ interface LibraryActions {
   markOpened: (id: string) => Promise<void>;
   dismissToast: () => void;
 
+  // Categories (#17)
+  /** POST /categories. The AI offers it for the next Saves (ADR-0003). */
+  createCategory: (name: string, emoji: string) => Promise<CategoryOutcome>;
+  /** PATCH /categories/:id with a new name and/or emoji. */
+  editCategory: (id: string, changes: { name?: string; emoji?: string }) => Promise<CategoryOutcome>;
+  /** DELETE /categories/:id. Its Saves move to Other at once, and come back if it fails. */
+  deleteCategory: (id: string) => Promise<void>;
+  /** Swap places with the Category above or below, as on the phone. */
+  moveCategory: (id: string, direction: 'up' | 'down') => Promise<void>;
+
   // Live changes (lib/realtime.ts)
   /** Merge a whole Save, or add it on top when it's new here. */
   upsertSave: (save: Save) => void;
@@ -171,6 +190,39 @@ function withoutMissingCategory(s: LibraryState, categories: Category[]): Partia
 function failure(err: unknown, fallback: string): string {
   if (err instanceof ApiError && err.code === 'NETWORK_ERROR') return `${fallback} Check your connection and try again.`;
   return `${fallback} Please try again.`;
+}
+
+/** How a failed create or edit of a Category reads in its dialog. */
+function categoryFailure(err: unknown, fallback: string): CategoryOutcome {
+  if (err instanceof ApiError && err.code === 'CATEGORY_LIMIT_REACHED') return { kind: 'limit', message: err.message };
+  if (err instanceof ApiError && err.code === 'VALIDATION_ERROR') {
+    return { kind: 'failed', message: `${fallback} Try a shorter name or another emoji.` };
+  }
+  return { kind: 'failed', message: failure(err, fallback) };
+}
+
+/** Categories in the server's order: sort_order, ties kept as they are (created first). */
+function inServerOrder(categories: Category[]): Category[] {
+  return [...categories].sort((a, b) => a.sort_order - b.sort_order);
+}
+
+/** Give these Categories these sort_order values, then put the list in order. */
+function withSortOrders(categories: Category[], orders: Map<string, number>): Category[] {
+  return inServerOrder(
+    categories.map((c) => {
+      const order = orders.get(c.id);
+      return order === undefined ? c : { ...c, sort_order: order };
+    }),
+  );
+}
+
+/** Add `delta` Saves (and unread ones) to one Category's counts. */
+function withCounts(categories: Category[], id: string, total: number, unread: number): Category[] {
+  return categories.map((c) =>
+    c.id === id
+      ? { ...c, total_count: Math.max(0, c.total_count + total), unread_count: Math.max(0, c.unread_count + unread) }
+      : c,
+  );
 }
 
 function errorToast(message: string): Toast {
@@ -488,6 +540,112 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
 
     dismissToast() {
       set({ toast: null });
+    },
+
+    async createCategory(name, emoji) {
+      try {
+        const created = await api<Category>('/categories', { method: 'POST', body: { name: name.trim(), emoji } });
+        applyLive((s) =>
+          s.categories.some((c) => c.id === created.id) ? {} : { categories: [...s.categories, created] },
+        );
+        void get().refreshCategories();
+        return { kind: 'done', category: created };
+      } catch (err) {
+        return categoryFailure(err, "Couldn't create the Category.");
+      }
+    },
+
+    async editCategory(id, changes) {
+      const body = { ...changes, ...(changes.name !== undefined ? { name: changes.name.trim() } : {}) };
+      try {
+        const updated = await api<Category>(`/categories/${id}`, { method: 'PATCH', body });
+        get().applyCategoryChange({ id, name: updated.name, emoji: updated.emoji });
+        return { kind: 'done', category: updated };
+      } catch (err) {
+        return categoryFailure(err, "Couldn't save the changes.");
+      }
+    },
+
+    async deleteCategory(id) {
+      const s = get();
+      const index = s.categories.findIndex((c) => c.id === id);
+      const category = s.categories[index];
+      if (!category || isOtherCategory(category)) return;
+      // The server moves its Saves to Other (found by name), as here.
+      const other = s.categories.find(isOtherCategory) ?? null;
+      const otherRef = other ? { id: other.id, name: other.name } : null;
+      const movedIds = new Set(s.allSaves.filter((sv) => sv.category?.id === id).map((sv) => sv.id));
+
+      applyLive((st) => {
+        const remaining = st.categories.filter((c) => c.id !== id);
+        return {
+          ...withoutMissingCategory(
+            st,
+            other ? withCounts(remaining, other.id, category.total_count, category.unread_count) : remaining,
+          ),
+          allSaves: st.allSaves.map((sv) => (sv.category?.id === id ? { ...sv, category: otherRef } : sv)),
+        };
+      });
+
+      try {
+        await api(`/categories/${id}`, { method: 'DELETE' });
+      } catch (err) {
+        // Already gone (deleted on another device): nothing to put back.
+        if (!(err instanceof ApiError && err.code === 'NOT_FOUND')) {
+          applyLive((st) => {
+            if (st.categories.some((c) => c.id === id)) return {};
+            const back = [...(other ? withCounts(st.categories, other.id, -category.total_count, -category.unread_count) : st.categories)];
+            back.splice(Math.min(index, back.length), 0, category);
+            return {
+              categories: back,
+              allSaves: st.allSaves.map((sv) =>
+                movedIds.has(sv.id) && sv.category?.id === otherRef?.id
+                  ? { ...sv, category: { id: category.id, name: category.name } }
+                  : sv,
+              ),
+            };
+          });
+          set({ toast: errorToast(failure(err, `Couldn't delete ${category.name}.`)) });
+        }
+      }
+      void get().refreshCategories();
+    },
+
+    async moveCategory(id, direction) {
+      const before = get().categories;
+      const index = before.findIndex((c) => c.id === id);
+      const moved = before[index];
+      const neighbour = before[direction === 'up' ? index - 1 : index + 1];
+      if (!moved || !neighbour) return;
+
+      // The phone's rule: swap the two sort_order values, so every other
+      // Category keeps its stored place. If the two are equal (two made at
+      // once), a swap would change nothing, so number the whole list instead.
+      const orders = new Map<string, number>();
+      if (moved.sort_order !== neighbour.sort_order) {
+        orders.set(moved.id, neighbour.sort_order);
+        orders.set(neighbour.id, moved.sort_order);
+      } else {
+        const wanted = [...before];
+        wanted.splice(index, 1);
+        wanted.splice(before.indexOf(neighbour), 0, moved);
+        wanted.forEach((c, i) => {
+          if (c.sort_order !== i) orders.set(c.id, i);
+        });
+      }
+      const previous = new Map([...orders.keys()].map((cid) => [cid, before.find((c) => c.id === cid)?.sort_order ?? 0]));
+
+      applyLive((s) => ({ categories: withSortOrders(s.categories, orders) }));
+      try {
+        await Promise.all(
+          [...orders].map(([cid, order]) => api(`/categories/${cid}`, { method: 'PATCH', body: { sort_order: order } })),
+        );
+      } catch (err) {
+        applyLive((s) => ({ categories: withSortOrders(s.categories, previous) }));
+        set({ toast: errorToast(failure(err, `Couldn't move ${moved.name}.`)) });
+        // One of the two may have gone through: the server's order wins.
+        void get().refreshCategories();
+      }
     },
 
     upsertSave(save) {

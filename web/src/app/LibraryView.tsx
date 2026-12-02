@@ -4,12 +4,14 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { AddLinksDialog } from '@/components/AddLinksDialog';
+import { CategoryFormDialog, DeleteCategoryDialog } from '@/components/CategoryDialogs';
 import { CategorySidebar } from '@/components/CategorySidebar';
 import { LibraryToolbar } from '@/components/LibraryToolbar';
 import { SaveCard } from '@/components/SaveCard';
 import { SavePanel } from '@/components/SavePanel';
 import { Toast } from '@/components/Toast';
 import type { ImportSummary } from '@/lib/addLinks';
+import { categoriesLeft, DEFAULT_CATEGORY_EMOJI } from '@/lib/categoryRules';
 import { hasActiveFilters } from '@/lib/libraryFilter';
 import { hasProFeatures, selectVisibleSaves, useLibraryStore } from '@/lib/libraryStore';
 import { FREE_MONTHLY_SAVE_LIMIT } from '@/lib/limits';
@@ -28,6 +30,9 @@ import styles from './library.module.css';
  * address as ?save=<id>, so a reload or a shared tab reopens it.
  */
 const SAVE_PARAM = 'save';
+
+/** Which Category dialog is open (#17). */
+type CategoryDialog = { kind: 'new' } | { kind: 'edit'; id: string } | { kind: 'delete'; id: string } | null;
 
 export function LibraryView() {
   const router = useRouter();
@@ -87,6 +92,10 @@ export function LibraryView() {
       setSort: s.setSort,
       setViewMode: s.setViewMode,
       restorePreferences: s.restorePreferences,
+      createCategory: s.createCategory,
+      editCategory: s.editCategory,
+      deleteCategory: s.deleteCategory,
+      moveCategory: s.moveCategory,
       reset: s.reset,
     })),
   );
@@ -95,6 +104,7 @@ export function LibraryView() {
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isSorting, setIsSorting] = useState(false);
+  const [categoryDialog, setCategoryDialog] = useState<CategoryDialog>(null);
   /** The ?save= the page was opened with, applied once the Library has loaded. */
   const initialSaveParam = useRef<string | null | undefined>(undefined);
 
@@ -204,6 +214,17 @@ export function LibraryView() {
     [actions],
   );
 
+  // ── Managing Categories (#17) ───────────────────────────────────────────
+  const categoriesLeftOnPlan = categoriesLeft(categories, profile);
+  const dialogCategory =
+    categoryDialog && categoryDialog.kind !== 'new' ? (categories.find((c) => c.id === categoryDialog.id) ?? null) : null;
+  const isCategoryDialogStale = categoryDialog !== null && categoryDialog.kind !== 'new' && dialogCategory === null;
+
+  // The Category was deleted on another device while its dialog was open.
+  useEffect(() => {
+    if (isCategoryDialogStale) setCategoryDialog(null);
+  }, [isCategoryDialogStale]);
+
   async function handleSignOut(): Promise<void> {
     setIsSigningOut(true);
     const supabase = getSupabase();
@@ -257,6 +278,12 @@ export function LibraryView() {
           totalSaves={allSaves.length}
           activeCategoryId={activeCategoryId}
           onSelect={actions.setActiveCategory}
+          canManage={isOnline && loadState === 'ready'}
+          isAtCategoryLimit={categoriesLeftOnPlan === 0}
+          onCreate={() => setCategoryDialog({ kind: 'new' })}
+          onEdit={(category) => setCategoryDialog({ kind: 'edit', id: category.id })}
+          onMove={(category, direction) => void actions.moveCategory(category.id, direction)}
+          onDelete={(category) => setCategoryDialog({ kind: 'delete', id: category.id })}
         />
       </aside>
 
@@ -395,6 +422,54 @@ export function LibraryView() {
           onAdded={handleAdded}
           onBatchFinished={handleBatchFinished}
           onOpenSave={openExistingSave}
+        />
+      )}
+
+      {categoryDialog?.kind === 'new' && (
+        <CategoryFormDialog
+          category={null}
+          categories={categories}
+          categoriesLeft={categoriesLeftOnPlan}
+          isOnline={isOnline}
+          onSubmit={actions.createCategory}
+          onDone={(created) => {
+            setCategoryDialog(null);
+            actions.showInfo(`“${created.name}” is ready. Oshi's AI will sort matching links into it.`);
+          }}
+          onClose={() => setCategoryDialog(null)}
+        />
+      )}
+
+      {categoryDialog?.kind === 'edit' && dialogCategory && (
+        <CategoryFormDialog
+          category={dialogCategory}
+          categories={categories}
+          categoriesLeft={null}
+          isOnline={isOnline}
+          onSubmit={(name, emoji) =>
+            actions.editCategory(dialogCategory.id, {
+              // Only what changed: "Other" never sends a name.
+              ...(name !== dialogCategory.name ? { name } : {}),
+              ...(emoji !== (dialogCategory.emoji || DEFAULT_CATEGORY_EMOJI) ? { emoji } : {}),
+            })
+          }
+          onDone={() => setCategoryDialog(null)}
+          onClose={() => setCategoryDialog(null)}
+        />
+      )}
+
+      {categoryDialog?.kind === 'delete' && dialogCategory && (
+        <DeleteCategoryDialog
+          category={dialogCategory}
+          onClose={() => setCategoryDialog(null)}
+          onConfirm={() => {
+            setCategoryDialog(null);
+            const moved = dialogCategory.total_count;
+            actions.showInfo(
+              `Deleted “${dialogCategory.name}”.${moved > 0 ? ` ${moved === 1 ? '1 Save' : `${moved} Saves`} moved to Other.` : ''}`,
+            );
+            void actions.deleteCategory(dialogCategory.id);
+          }}
         />
       )}
 

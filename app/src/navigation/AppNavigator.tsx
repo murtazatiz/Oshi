@@ -29,6 +29,7 @@ import type {
 
 // Auth screens
 import OnboardingScreen from '../screens/onboarding/OnboardingScreen';
+import PhoneSetupScreen from '../screens/onboarding/PhoneSetupScreen';
 import LoginScreen from '../screens/auth/LoginScreen';
 import SignupScreen from '../screens/auth/SignupScreen';
 import ForgotPasswordScreen from '../screens/auth/ForgotPasswordScreen';
@@ -386,6 +387,7 @@ function RootNavigator(): React.JSX.Element {
   // two competing sources of session truth.
   const session = useAuthStore((s) => s.session);
   const isInitialised = useAuthStore((s) => s.isInitialised);
+  const needsPhoneSetup = useAuthStore((s) => s.needsPhoneSetup);
   const sessionLoading = !isInitialised;
 
   const isOnboardingComplete = useOnboardingStore((s) => s.isComplete);
@@ -412,7 +414,10 @@ function RootNavigator(): React.JSX.Element {
 
   return (
     <RootStack.Navigator screenOptions={{ headerShown: false }}>
-      {showMain ? (
+      {showMain && needsPhoneSetup ? (
+        // Just signed in to an account that never had a phone (#12)
+        <RootStack.Screen name="PhoneSetup" component={PhoneSetupScreen} />
+      ) : showMain ? (
         <RootStack.Screen name="Main" component={MainNavigator} />
       ) : (
         <RootStack.Screen name="Auth" component={AuthNavigator} />

@@ -3,7 +3,7 @@
 > The regression catalogue. **Before merging any feature, run the sections it touches; before any release, run every P0.**
 > When you add a feature, add its cases here in the same PR — a feature without cases is untested by definition.
 >
-> **Doc version:** 1.0 · **Created:** 2026-09-18 17:33 UTC · **Last updated:** 2026-12-02 (server-counted Streak, #11) · **App/Backend:** 1.0.0
+> **Doc version:** 1.0 · **Created:** 2026-09-18 17:33 UTC · **Last updated:** 2026-12-02 (phone setup for web-made accounts, #12) · **App/Backend:** 1.0.0
 
 ## How to run
 
@@ -39,6 +39,7 @@ Status legend for cases themselves: *Active* unless marked **Retired** (IDs are 
 | TC-AUTH-03 | P0 | e2e | Password reset loop | Request reset from Login → open email link `oshi://auth/reset?token=…` → set new password | `POST /auth/reset-password {email}` → 200 (even for unknown email); deep link opens the reset screen; `POST /auth/update-password {token,new_password}` → 200; new password signs in, old doesn't. **Regression guard for FIX-20260918-11** (this flow used to 422/404 end-to-end) |
 | TC-AUTH-08 | P0 | e2e | Account restore within 30 days | Delete the account (Settings), then sign back in, once with email and once with Apple/Google. Choose **Restore**; repeat and choose **Keep it deleted**. Separately, set `deleted_at` to 31 days ago and sign in | A "Welcome back" prompt appears on every sign-in path, showing the purge date. Restore: the app works normally and `deleted_at` is null. Keep deleted: signed out, and the account stays queued. Past the window: `POST /users/me/restore` → 404 (and after the purge the account no longer exists) |
 | TC-AUTH-10 | P0 | e2e | Google sign-in | Needs Google set up per `docs/GOOGLE_SIGN_IN_SETUP.md`. (a) Fresh install → onboarding → **Continue with Google** with a Google account that has never used Oshi. (b) Sign out, then Login → **Continue with Google** with the same account. (c) Tap the button, then close the Google page without choosing an account | (a) Google's page opens and closes itself after you pick the account; onboarding carries on to the reminder step; `GET /users/me` returned `just_created: true` once; the account has `subscription_status: "trial"`, your Google name as display name, and the 11 default categories. (b) Straight into the Library, same library, no `just_created`. (c) Back on the same screen, no error, not signed in. **Regression guard for FIX-20261130-01** (the button used to do nothing) |
+| TC-AUTH-11 | P0 | e2e | Phone setup for an account that started elsewhere (#12) | (a) Create an account with `POST /auth/signup` (no phone). Fresh install → onboarding → sign in with it. Allow notifications. (b) Sign out and sign in again. (c) Repeat (a) with a new account, but tap Skip on both steps. (d) An account created through phone onboarding: sign out and back in | (a) After sign-in: the share sheet guide, then the notification request, then the Library. `GET /users/me` had `has_push_token: false` before and `true` after allowing. (b) Straight to the Library. (c) Both steps can be skipped, and the Library opens; next sign-in shows them again (still no token). (d) Straight to the Library, as before. Reopening the app with a stored session never shows the steps |
 | TC-AUTH-09 | P1 | app | Plan survives token refresh | As a free user, keep the app open past a token refresh (≈1h, or force one) | Settings still says Free, "+ Add Category" still shows (Pro) at the limit, and the Morning Digest switch still opens the paywall. **Regression guard for FIX-20261124-03** (free users used to flip to "trial" after the refresh) |
 | TC-AUTH-07 | P1 | api | Signin error code | `POST /auth/signin` with a wrong password | `401` with `code: "INVALID_CREDENTIALS"` per contract §2 (was `UNAUTHORISED` — FIX-20260918-16); message doesn't reveal whether the email exists |
 | TC-AUTH-04 | P1 | app | Sign out hygiene | Sign out from Settings | Returned to Auth stack; SecureStore session cleared; iOS App Group JWT cleared (share extension now queues offline instead of posting) |
@@ -250,7 +251,7 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 | Area | Cases | Journeys |
 |------|-------|----------|
 | Gate 0 | TC-GATE-01 | all |
-| Auth 1 | 10 | J1, J12, J13 |
+| Auth 1 | 11 | J1, J12, J13 |
 | Saves 2 | 7 | J2 |
 | AI 3 | 5 | J2, J10 |
 | Library 4 | 9 | J5 |
@@ -270,7 +271,7 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 | Web app 18 | 9 | — |
 | Sync 19 | 9 | — |
 
-**Total: 114 cases (P0: 43 · P1: 63 · P2: 8 — plus the P0 gate, so 44 P0 rows in all).**
+**Total: 115 cases (P0: 44 · P1: 63 · P2: 8 — plus the P0 gate, so 45 P0 rows in all).**
 
 > Paywall wiring landed 2026-11-23 (FIX-20261123-01); TC-SUB-01 is no longer known-blocked.
 >

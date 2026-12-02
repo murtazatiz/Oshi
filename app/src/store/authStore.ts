@@ -22,6 +22,9 @@ export interface AuthUser {
   itemsSavedThisMonth: number;
   /** users.timezone; the app keeps it in step with the device (App.tsx) */
   timezone?: string;
+  /** Whether any phone ever registered a push token for this account (#12) */
+  hasPushToken?: boolean;
+  notificationPermission?: 'not_asked' | 'granted' | 'denied';
 }
 
 /** Outcome of a completed Google sign-in; null from signInWithGoogle means the user backed out. */
@@ -41,6 +44,12 @@ interface AuthState {
   user: AuthUser | null;
   /** Set when the account that just signed in is pending deletion */
   pendingAccountRestore: PendingAccountRestore | null;
+  /**
+   * True right after signing in to an account that has never had a phone
+   * (e.g. made on the web app): the share-sheet and notification steps show
+   * before the Library (PhoneSetupScreen, #12). Never set by a restored session.
+   */
+  needsPhoneSetup: boolean;
   session: Session | null;
   isLoading: boolean;
   isInitialised: boolean;
@@ -63,6 +72,8 @@ interface AuthActions {
   restoreAccount: () => Promise<void>;
   /** Keep the account deleted: dismiss the restore prompt and sign out. */
   declineAccountRestore: () => Promise<void>;
+  /** The phone setup steps are done (or skipped): go on to the Library. */
+  finishPhoneSetup: () => void;
   /** Sends reset email via backend POST /auth/reset-password — PRD §3.5.2 */
   sendPasswordReset: (email: string) => Promise<void>;
   /** Updates password using token from deep link — PRD §3.5.2 */
@@ -139,6 +150,8 @@ async function fetchProfile(): Promise<ProfileResult> {
       streak_count: number;
       items_saved_this_month: number;
       timezone?: string;
+      has_push_token?: boolean;
+      notification_permission?: AuthUser['notificationPermission'];
       account_deleted_at?: string;
       purge_after?: string;
       just_created?: boolean;
@@ -152,6 +165,8 @@ async function fetchProfile(): Promise<ProfileResult> {
         streakCount: d.streak_count,
         itemsSavedThisMonth: d.items_saved_this_month,
         ...(d.timezone ? { timezone: d.timezone } : {}),
+        ...(typeof d.has_push_token === 'boolean' ? { hasPushToken: d.has_push_token } : {}),
+        ...(d.notification_permission ? { notificationPermission: d.notification_permission } : {}),
       },
       pendingRestore:
         d.account_deleted_at && d.purge_after
@@ -193,7 +208,19 @@ function mapUser(supabaseUser: User, profile?: Partial<AuthUser>): AuthUser {
     streakCount: profile?.streakCount ?? 0,
     itemsSavedThisMonth: profile?.itemsSavedThisMonth ?? 0,
     ...(profile?.timezone ? { timezone: profile.timezone } : {}),
+    ...(profile?.hasPushToken !== undefined ? { hasPushToken: profile.hasPushToken } : {}),
+    ...(profile?.notificationPermission ? { notificationPermission: profile.notificationPermission } : {}),
   };
+}
+
+/**
+ * Whether a sign-in should show the phone setup steps (#12): the account has
+ * never registered a push token (it was made on the web, or never got past
+ * notifications) and the person hasn't already said no to notifications.
+ * Unknown (profile didn't load) means no, so the Library is never blocked.
+ */
+function needsPhoneSetupFor(profile: Partial<AuthUser> | undefined): boolean {
+  return profile?.hasPushToken === false && profile.notificationPermission !== 'denied';
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -208,6 +235,7 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
   error: null,
   sessionExpiredMessage: null,
   pendingAccountRestore: null,
+  needsPhoneSetup: false,
 
   // ── Actions ──
 
@@ -243,6 +271,7 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
         set({
           user: null,
           session: null,
+          needsPhoneSetup: false,
           // Preserve the expired message so LoginScreen can show it
           sessionExpiredMessage: get().sessionExpiredMessage,
         });
@@ -324,6 +353,7 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
         session: data.session,
         user: mapUser(data.session.user, profile),
         pendingAccountRestore: pendingRestore,
+        needsPhoneSetup: needsPhoneSetupFor(profile),
       });
       analytics.accountSignedIn('email');
     } catch (err) {
@@ -370,6 +400,7 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
         session: data.session,
         user: mapUser(data.session.user, profile),
         pendingAccountRestore: pendingRestore,
+        needsPhoneSetup: needsPhoneSetupFor(profile),
       });
       analytics.accountSignedIn('apple');
     } catch (err) {
@@ -437,6 +468,8 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
         session,
         user: mapUser(session.user, profile),
         pendingAccountRestore: pendingRestore,
+        // A new account carries on through onboarding, which has both steps
+        needsPhoneSetup: !isNewAccount && needsPhoneSetupFor(profile),
       });
       if (isNewAccount) {
         analytics.accountCreated('google');
@@ -459,7 +492,7 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
     try {
       await supabase.auth.signOut();
     } finally {
-      set({ user: null, session: null, isLoading: false, error: null, pendingAccountRestore: null });
+      set({ user: null, session: null, isLoading: false, error: null, pendingAccountRestore: null, needsPhoneSetup: false });
     }
   },
 
@@ -471,6 +504,10 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
   async declineAccountRestore(): Promise<void> {
     set({ pendingAccountRestore: null });
     await get().signOut();
+  },
+
+  finishPhoneSetup(): void {
+    set({ needsPhoneSetup: false });
   },
 
   /**
@@ -528,6 +565,7 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
       set({
         user: null,
         session: null,
+        needsPhoneSetup: false,
         sessionExpiredMessage: 'Your session expired — please sign in again.',
       });
     }

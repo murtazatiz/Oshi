@@ -80,6 +80,7 @@ function formatUser(user: {
   timezone: string;
   itemsSavedThisMonth: number;
   notificationPermission: string;
+  notificationToken: string | null;
   reminderTime: string;
   reminderDays: unknown;
   morningDigest: boolean;
@@ -94,6 +95,10 @@ function formatUser(user: {
     timezone: user.timezone,
     items_saved_this_month: user.itemsSavedThisMonth,
     notification_permission: user.notificationPermission,
+    // Whether a phone ever registered for pushes. The token itself never leaves
+    // the server. A phone signing in to an account without one shows the
+    // share-sheet and notification steps (#12).
+    has_push_token: user.notificationToken !== null,
     reminder_time: user.reminderTime,
     reminder_days: user.reminderDays,
     morning_digest: user.morningDigest,
@@ -122,6 +127,7 @@ const userSelect = {
   timezone: true,
   itemsSavedThisMonth: true,
   notificationPermission: true,
+  notificationToken: true,
   reminderTime: true,
   reminderDays: true,
   morningDigest: true,

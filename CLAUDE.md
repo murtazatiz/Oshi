@@ -217,7 +217,9 @@ plugins/          withShareExtension.js, withAndroidShareTarget.js (Expo config 
 
 ### Navigation & deep links
 React Navigation **v7**. Root gate in `AppNavigator.tsx`: shows `Main` only when
-there is **both** a Supabase session **and** completed onboarding (`onboardingStore`).
+there is **both** a Supabase session **and** completed onboarding (`onboardingStore`);
+right after signing in to an account with no push token it shows `PhoneSetupScreen`
+first (share sheet + notifications, `authStore.needsPhoneSetup`, #12).
 Deep-link prefix is `oshi://` (e.g. `oshi://library/:categorySlug`,
 `oshi://save/:saveId`, `oshi://settings/reminders`). `oshi://notifications/enable`
 is intercepted to open OS settings rather than an in-app screen. `navigationRef`

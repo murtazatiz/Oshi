@@ -123,7 +123,7 @@ Subscribed while HomeScreen is mounted and a user session exists; idempotent res
 
 ## 7. Navigation gate & deep links
 
-Root gate: `Main` renders only when `session !== null` **AND** `onboardingStore.isComplete` (ADR-0008) — account creation happens at onboarding step 5 of 9, so a session alone isn't enough. Deep-link scheme `oshi://`: `library`, `library/:categorySlug`, `save/:saveId`, `settings/reminders`, `settings/subscription`, `auth/reset?token=…`; `oshi://notifications/enable` is intercepted to open OS notification settings. The middle tab is **Import** (ADR-0006); search lives inline in the Library header.
+Root gate: `Main` renders only when `session !== null` **AND** `onboardingStore.isComplete` (ADR-0008) — account creation happens at onboarding step 5 of 9, so a session alone isn't enough. **Phone setup (#12):** signing in skips onboarding, so right after an email, Apple or returning-Google sign-in to an account whose profile says `has_push_token: false` (and `notification_permission` isn't `denied`), `authStore.needsPhoneSetup` is set and the gate shows `PhoneSetupScreen` instead of Main: the share sheet guide, then the notification request (Allow registers the token). Both can be skipped; finishing opens the Library. A restored session never sets it, and a new Google account doesn't either (it continues through full onboarding). Deep-link scheme `oshi://`: `library`, `library/:categorySlug`, `save/:saveId`, `settings/reminders`, `settings/subscription`, `auth/reset?token=…`; `oshi://notifications/enable` is intercepted to open OS notification settings. The middle tab is **Import** (ADR-0006); search lives inline in the Library header.
 
 ## 8. Notifications & reminder engine
 

@@ -76,6 +76,8 @@ export type MainStackParamList = {
 // ─────────────────────────────────────────────────────────────────────────────
 export type RootStackParamList = {
   Auth: NavigatorScreenParams<AuthStackParamList>;
+  /** Share sheet + notification steps after signing in to a web-made account (#12) */
+  PhoneSetup: undefined;
   Main: NavigatorScreenParams<MainStackParamList>;
 }
 

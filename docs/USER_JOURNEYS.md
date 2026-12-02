@@ -13,6 +13,7 @@
 
 1. App opens to the 9-step onboarding (no session). Steps walk value prop → permissions → account creation (**step 5**: signup seeds 11 default categories + 7-day Pro trial) → preferences (reminder time) → finish.
 2. `RootNavigator` shows Main only when session **and** onboarding-complete are both true — quitting after step 5 resumes onboarding, not the Library.
+   *Signed up on the web first?* Signing in at step 5 skips the remaining steps, so the phone shows just the share sheet guide and the notification request (`PhoneSetupScreen`, TC-AUTH-11) before the Library.
 3. Empty-state Library nudges the user to share their first link or use Import / the Save URL modal.
 
 **Google variant (TC-AUTH-10):** "Continue with Google" opens Google's page in an in-app browser that closes itself; the first profile load sets up the account (11 categories + trial, ADR-0026). A first-time Google user carries on through onboarding; a returning one goes straight to the Library.

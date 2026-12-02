@@ -1,26 +1,19 @@
 'use client';
 
 import { useState } from 'react';
+import { formatShortDate, hostnameOf } from '@/lib/format';
 import { getPlatformMeta } from '@/lib/platforms';
 import type { Save } from '@/lib/types';
 import styles from './SaveCard.module.css';
 
-function hostnameOf(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, '');
-  } catch {
-    return url;
-  }
+interface SaveCardProps {
+  save: Save;
+  isSelected: boolean;
+  onOpen: (id: string) => void;
 }
 
-function formatSavedAt(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-}
-
-/** One Save in the Library grid (read-only until the reading panel ticket). */
-export function SaveCard({ save }: { save: Save }) {
+/** One Save in the Library grid. Clicking anywhere on it opens the reading panel. */
+export function SaveCard({ save, isSelected, onOpen }: SaveCardProps) {
   const platform = getPlatformMeta(save.platform);
   const [hasImageFailed, setHasImageFailed] = useState(false);
 
@@ -30,7 +23,13 @@ export function SaveCard({ save }: { save: Save }) {
   const title = save.title?.trim() || hostnameOf(save.url);
 
   return (
-    <article className={styles.card} data-status={save.status} aria-busy={isProcessing}>
+    <article
+      className={styles.card}
+      data-status={save.status}
+      data-selected={isSelected || undefined}
+      data-save-id={save.id}
+      aria-busy={isProcessing}
+    >
       <div
         className={styles.thumb}
         style={{ background: `linear-gradient(135deg, ${platform.gradient[0]}, ${platform.gradient[1]})` }}
@@ -60,7 +59,15 @@ export function SaveCard({ save }: { save: Save }) {
 
       <div className={styles.body}>
         <h3 className={styles.title} title={title}>
-          {title}
+          {/* The button's hit area stretches over the whole card (CSS ::after). */}
+          <button
+            type="button"
+            className={styles.open}
+            onClick={() => onOpen(save.id)}
+            aria-current={isSelected || undefined}
+          >
+            {title}
+          </button>
         </h3>
 
         {isProcessing && (
@@ -73,7 +80,7 @@ export function SaveCard({ save }: { save: Save }) {
 
         <p className={styles.meta}>
           {save.category && <span className={styles.category}>{save.category.name}</span>}
-          <span>{formatSavedAt(save.saved_at)}</span>
+          <span>{formatShortDate(save.saved_at)}</span>
         </p>
       </div>
     </article>

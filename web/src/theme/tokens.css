@@ -29,6 +29,9 @@
   --color-search-highlight: #fde68a;
   --color-on-accent: #ffffff;
   --color-sidebar-active: rgba(233, 69, 96, 0.1);
+  --color-warning-surface: rgba(245, 158, 11, 0.12);
+  --color-error-surface: rgba(239, 68, 68, 0.08);
+  --color-scrim: rgba(0, 0, 0, 0.35);
 
   /* §7.2 Typography — Sora for display, Inter for everything else */
   --font-display: var(--font-sora), system-ui, sans-serif;
@@ -57,11 +60,13 @@
 
   /* §7.3 Shadow */
   --shadow-card: 0 2px 12px rgba(0, 0, 0, 0.08);
+  --shadow-panel: -8px 0 24px rgba(0, 0, 0, 0.15);
 
   /* Web layout */
   --sidebar-width: 260px;
   --header-height: 64px;
   --card-min-width: 240px;
+  --panel-width: 420px;
 
   color-scheme: light;
 }
@@ -79,6 +84,8 @@
     --color-search-highlight: #8a6d00;
     --color-sidebar-active: rgba(233, 69, 96, 0.18);
     --shadow-card: 0 2px 12px rgba(0, 0, 0, 0.4);
+    --shadow-panel: -8px 0 24px rgba(0, 0, 0, 0.5);
+    --color-scrim: rgba(0, 0, 0, 0.55);
 
     color-scheme: dark;
   }

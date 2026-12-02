@@ -95,6 +95,12 @@ Computed server-side (`smartSortService`) from engagement signals; cached in Red
 
 Every store mutation: update local state (via `withDerivedSaves`) → call API → **roll back local state if the call fails**. Single-item done/skip/delete also arm a 5s **undo toast**; undo restores the previous status via PATCH (an undone delete is a PATCH resurrecting the soft-deleted row's status). Bulk actions (done/skip/delete/move) fan out `Promise.allSettled` PATCH/DELETE calls and exit multi-select immediately.
 
+### 3.3 Web reading panel (#14)
+
+Clicking a card in the web Library opens `web/src/components/SavePanel.tsx` beside the grid (≥1100px wide; narrower, it covers the grid over a dimmed backdrop). The open Save is `libraryStore.selectedSaveId`, mirrored in the address as `?save=<id>` with `history.replaceState`, so a reload or a shared tab reopens it; an unknown id is dropped. `selectSave` sends one `opened` engagement signal per opening (not per render), and the response's `streak_count` updates the stored profile. Tags show only when `subscription_status` is `pro` or `trial`, the same test the server uses for Pro.
+
+Actions are optimistic and live in `libraryStore`: `setStatus` (PATCH, then a `done`/`skipped` signal), `moveToCategory`, `saveNote` (the panel sends it 800 ms after the last keystroke, or at once on blur, close, switching Save or delete), `deleteSave` + `undoDelete` (5 s toast), and `retrySave` (`POST /saves/:id/retry`; Realtime then brings processing → complete). A failure puts back exactly the fields it changed and shows a plain message in the toast; a note that fails keeps its text in the box with **Try again** instead. Undo puts the Save back at its old position at once, waits for the DELETE to finish, then calls `POST /saves/:id/restore`; Realtime's echo of the delete is ignored for that id while the undo is in flight, so the card doesn't flicker. Every successful action re-reads `GET /categories` for counts (a device's own Realtime echo doesn't change anything locally, so it doesn't trigger a count refresh). If the open Save is deleted on another device the panel closes. Offline, the panel's controls are disabled.
+
 ## 4. Realtime
 
 `services/realtime.ts` (ADR-0013) owns one app-global channel, `library-sync:<userId>`, with `postgres_changes` on `saves` and `categories` (insert, update, delete; inserts and updates filtered to the person's `user_id`, deletes unfiltered because Supabase can't filter them). Each event becomes one savesStore call, which re-derives the visible list once (ADR-0012):
@@ -180,3 +186,4 @@ Root gate: `Main` renders only when `session !== null` **AND** `onboardingStore.
 | 1.5 | 2026-11-24 04:48 | Account restore, profile kept on refresh, per-category reminders, notification tap routing and open logging. |
 | 1.6 | 2026-11-24 16:23 | Banner audiences (ADR-0023), downgraded save block, server-side analytics. |
 | 1.7 | 2026-11-30 13:30 | Search covers notes and every category, highlights title matches, has a no-results state (FIX-20261130-02). |
+| 1.8 | 2026-12-02 | Web reading panel (§3.3, #14). |

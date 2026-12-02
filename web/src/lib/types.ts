@@ -50,6 +50,28 @@ export interface ListCategoriesResponse {
   categories: Category[];
 }
 
+/** 'cancelled' keeps access until expiry on the phone stores, but the server treats only pro and trial as Pro. */
+export type SubscriptionStatus = 'free' | 'trial' | 'pro' | 'cancelled';
+
+/** GET /users/me (API contract §5). Only the fields the web app reads so far. */
+export interface Profile {
+  id: string;
+  email: string;
+  display_name?: string | null;
+  avatar_url?: string | null;
+  subscription_status: SubscriptionStatus;
+  subscription_expires_at?: string | null;
+  streak_count: number;
+  items_saved_this_month: number;
+  timezone: string;
+}
+
+/** POST /engagement/signal (API contract §7). */
+export interface SignalResponse {
+  recorded: boolean;
+  streak_count?: number;
+}
+
 /** The standard error envelope (API contract §error format). */
 export interface ApiErrorBody {
   error: { code: string; message: string; statusCode: number };

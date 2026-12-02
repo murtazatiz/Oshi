@@ -273,7 +273,12 @@ offline queue.
   signed-out visitors to `/sign-in?next=…`; `lib/safeRedirect.ts` guards `next`.
 - **Library model** matches the phone: fetch all saves once (`limit=500`),
   filter in memory (ADR-0001), never clear before a fetch completes (ADR-0002).
-  State lives in one Zustand store, `lib/libraryStore.ts`.
+  State lives in one Zustand store, `lib/libraryStore.ts`, including the
+  person's own actions: optimistic, rolling back exactly the changed fields with
+  a toast on failure.
+- **Reading panel** (`components/SavePanel.tsx`): opens beside the grid; the open
+  Save is `?save=<id>` in the address. Opening sends one `opened` signal (from
+  `selectSave`, never from a render). Tags show for Pro/Trial only (`hasProFeatures`).
 - **Live Sync:** `lib/realtime.ts` follows the same rules as the phone's
   `services/realtime.ts` (channel `library-sync:<userId>`, API contract §8).
   It also reloads when the channel rejoins, when the tab becomes visible after

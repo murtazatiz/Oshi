@@ -1,11 +1,13 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { CategorySidebar } from '@/components/CategorySidebar';
 import { SaveCard } from '@/components/SaveCard';
-import { selectVisibleSaves, useLibraryStore } from '@/lib/libraryStore';
+import { SavePanel } from '@/components/SavePanel';
+import { Toast } from '@/components/Toast';
+import { hasProFeatures, selectVisibleSaves, useLibraryStore } from '@/lib/libraryStore';
 import { startLiveUpdates } from '@/lib/realtime';
 import { getSupabase } from '@/lib/supabase/client';
 import styles from './library.module.css';
@@ -16,29 +18,64 @@ import styles from './library.module.css';
  * The list is only replaced when a fetch succeeds, never cleared before
  * (ADR-0002) — stale cards beat a blank screen. Changes made anywhere else
  * arrive live (lib/realtime.ts, API contract §8).
+ *
+ * Clicking a card opens the reading panel (#14). The open Save is kept in the
+ * address as ?save=<id>, so a reload or a shared tab reopens it.
  */
+const SAVE_PARAM = 'save';
+
 export function LibraryView() {
   const router = useRouter();
-  const { allSaves, categories, activeCategoryId, loadState, errorMessage, isOnline } = useLibraryStore(
+  const {
+    allSaves,
+    categories,
+    activeCategoryId,
+    selectedSaveId,
+    profile,
+    toast,
+    loadState,
+    errorMessage,
+    isOnline,
+  } = useLibraryStore(
     useShallow((s) => ({
       allSaves: s.allSaves,
       categories: s.categories,
       activeCategoryId: s.activeCategoryId,
+      selectedSaveId: s.selectedSaveId,
+      profile: s.profile,
+      toast: s.toast,
       loadState: s.loadState,
       errorMessage: s.errorMessage,
       isOnline: s.isOnline,
     })),
   );
-  const { load, setActiveCategory, reset } = useLibraryStore(
-    useShallow((s) => ({ load: s.load, setActiveCategory: s.setActiveCategory, reset: s.reset })),
+  const actions = useLibraryStore(
+    useShallow((s) => ({
+      load: s.load,
+      loadProfile: s.loadProfile,
+      setActiveCategory: s.setActiveCategory,
+      selectSave: s.selectSave,
+      setStatus: s.setStatus,
+      moveToCategory: s.moveToCategory,
+      saveNote: s.saveNote,
+      deleteSave: s.deleteSave,
+      undoDelete: s.undoDelete,
+      retrySave: s.retrySave,
+      dismissToast: s.dismissToast,
+      reset: s.reset,
+    })),
   );
+  const { load, loadProfile, selectSave, reset } = actions;
   const [email, setEmail] = useState<string | null>(null);
   const [isSigningOut, setIsSigningOut] = useState(false);
+  /** The ?save= the page was opened with, applied once the Library has loaded. */
+  const initialSaveParam = useRef<string | null | undefined>(undefined);
 
   useEffect(() => {
     const controller = new AbortController();
     let stopLiveUpdates: (() => void) | null = null;
     void load({ signal: controller.signal });
+    void loadProfile();
     void getSupabase()
       .auth.getUser()
       .then(({ data }) => {
@@ -50,7 +87,39 @@ export function LibraryView() {
       controller.abort();
       stopLiveUpdates?.();
     };
-  }, [load]);
+  }, [load, loadProfile]);
+
+  const selectedSave = selectedSaveId ? (allSaves.find((s) => s.id === selectedSaveId) ?? null) : null;
+
+  // Open the Save named in the address, once its data is here.
+  useEffect(() => {
+    if (initialSaveParam.current === undefined) {
+      initialSaveParam.current = new URLSearchParams(window.location.search).get(SAVE_PARAM);
+    }
+    if (loadState !== 'ready' || initialSaveParam.current === null) return;
+    const id = initialSaveParam.current;
+    initialSaveParam.current = null;
+    if (allSaves.some((s) => s.id === id)) selectSave(id);
+    else writeSaveParam(null);
+  }, [loadState, allSaves, selectSave]);
+
+  // Keep the address in step with the panel (replace, so Back leaves the Library).
+  useEffect(() => {
+    if (initialSaveParam.current !== null) return; // Still waiting to apply it.
+    writeSaveParam(selectedSaveId);
+  }, [selectedSaveId]);
+
+  // The open Save was deleted somewhere else: close the panel.
+  useEffect(() => {
+    if (selectedSaveId && loadState === 'ready' && !selectedSave) selectSave(null);
+  }, [selectedSaveId, selectedSave, loadState, selectSave]);
+
+  const closePanel = useCallback(() => {
+    const id = useLibraryStore.getState().selectedSaveId;
+    selectSave(null);
+    // Back to the card it was opened from, for keyboard users.
+    if (id) document.querySelector<HTMLButtonElement>(`[data-save-id="${CSS.escape(id)}"] button`)?.focus();
+  }, [selectSave]);
 
   const visibleSaves = useMemo(
     () => selectVisibleSaves({ allSaves, activeCategoryId }),
@@ -70,7 +139,7 @@ export function LibraryView() {
   }
 
   return (
-    <div className={styles.shell}>
+    <div className={styles.shell} data-panel-open={selectedSave ? true : undefined}>
       <header className={styles.header}>
         <p className={styles.wordmark}>Oshi</p>
         <div className={styles.account}>
@@ -81,18 +150,28 @@ export function LibraryView() {
         </div>
       </header>
 
-      {!isOnline && (
-        <p className={styles.offlineBanner} role="status">
-          You&apos;re offline. Your Library will catch up when you&apos;re back online.
-        </p>
-      )}
+      <div className={styles.bottomStack}>
+        {!isOnline && (
+          <p className={styles.offlineBanner} role="status">
+            You&apos;re offline. Your Library will catch up when you&apos;re back online.
+          </p>
+        )}
+        {toast && (
+          <Toast
+            key={toast.id}
+            toast={toast}
+            onUndo={() => void actions.undoDelete()}
+            onDismiss={actions.dismissToast}
+          />
+        )}
+      </div>
 
       <aside className={styles.sidebar}>
         <CategorySidebar
           categories={categories}
           totalSaves={allSaves.length}
           activeCategoryId={activeCategoryId}
-          onSelect={setActiveCategory}
+          onSelect={actions.setActiveCategory}
         />
       </aside>
 
@@ -150,14 +229,38 @@ export function LibraryView() {
           <ul className={styles.grid}>
             {visibleSaves.map((save) => (
               <li key={save.id}>
-                <SaveCard save={save} />
+                <SaveCard save={save} isSelected={save.id === selectedSaveId} onOpen={selectSave} />
               </li>
             ))}
           </ul>
         )}
       </main>
+
+      {selectedSave && (
+        <SavePanel
+          save={selectedSave}
+          categories={categories}
+          showTags={hasProFeatures(profile)}
+          isOnline={isOnline}
+          onClose={closePanel}
+          onSetStatus={(id, status) => void actions.setStatus(id, status)}
+          onMove={(id, categoryId) => void actions.moveToCategory(id, categoryId)}
+          onSaveNote={actions.saveNote}
+          onDelete={(id) => void actions.deleteSave(id)}
+          onRetry={(id) => void actions.retrySave(id)}
+        />
+      )}
     </div>
   );
+}
+
+/** Put ?save=<id> in the address, or take it out, without a navigation. */
+function writeSaveParam(id: string | null): void {
+  const url = new URL(window.location.href);
+  if ((url.searchParams.get(SAVE_PARAM) ?? null) === id) return;
+  if (id) url.searchParams.set(SAVE_PARAM, id);
+  else url.searchParams.delete(SAVE_PARAM);
+  window.history.replaceState(window.history.state, '', url);
 }
 
 function SkeletonGrid() {

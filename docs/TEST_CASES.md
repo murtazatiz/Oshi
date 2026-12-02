@@ -231,6 +231,12 @@ Run against the web app (`cd web && npm run dev`, with `web/.env.local` pointing
 | TC-WEB-10 | P0 | web | Catch-up after sleep or a dropped connection (#13) | Web app open on the Library. (a) Close the laptop lid (or switch to another tab) for 10 minutes while the phone adds a Save, deletes one and renames a Category. Open it again. (b) Turn Wi-Fi off and on with the web app visible, making a phone change while it's off | (a) Within seconds of the tab being visible again, the web shows all three changes, with no manual reload. (b) Same, within about 30 s of reconnecting |
 | TC-WEB-11 | P1 | web | Offline banner (#13) | Turn the computer's network off with the Library open, then back on | "You're offline. Your Library will catch up when you're back online." appears at the bottom without moving the page; it goes when the network returns, and any changes made meanwhile on the phone appear |
 | TC-WEB-09 | P1 | web | API unreachable | Stop the backend (or point `NEXT_PUBLIC_API_BASE_URL` at a dead address) and load the Library | "We couldn't load your Library" with Try again; Try again recovers once the backend is back |
+| TC-WEB-12 | P0 | web | Reading panel (#14) | Click a Save's card. Note the address. Reload. Press Esc. Repeat on a Free account and on a Trial or Pro account, with a Save that has tags | The panel opens beside the grid with the thumbnail, title, creator, "Saved <date>", reading/watch time, summary, Category, note and **Open original** (opens a new tab). The address ends `?save=<id>`, and a reload reopens it. Esc or × closes it and the address loses `?save`. Tags (`#tag`) show only on Trial and Pro. Each opening records exactly one `opened` engagement signal (one row in `user_engagement_signals`), which counts towards the Streak |
+| TC-WEB-13 | P0 | e2e | Panel actions persist and sync (#14) | With the phone app open on the same account: in the web panel mark a Save Done, then Skipped, then Unread; move it to another Category; type a note and wait a second. Reload the web app | Each change shows at once on the web and on the phone within seconds, and is still there after the reload. Category counts in the sidebar follow. Done and Skipped record `done`/`skipped` signals. "Saved" appears next to the note about a second after typing stops (one request, not one per key) |
+| TC-WEB-14 | P0 | e2e | Delete and undo (#14) | Delete a Save from the panel, click **Undo** in the message at the bottom. Delete another and let the message go (5 seconds). Check the phone, then reload the web | Delete closes the panel and removes the card at once. Undo puts it back in the same place, exactly as it was (status, Category, note), on both apps. Without undo it stays deleted on both apps and after a reload |
+| TC-WEB-15 | P1 | web | Failed action rolls back (#14) | In DevTools → Network, block the request URL pattern `*/saves/*` (or go offline just after clicking). Mark a Save Done, move it, edit its note, delete it | Each change shows, then goes back, with a plain message ("Couldn't update this Save. Please try again." / "…Check your connection and try again."). A note that couldn't be saved stays in the box with "Your text is still here" and **Try again**. While the browser is fully offline, the panel's controls are disabled and say changes are paused |
+| TC-WEB-16 | P1 | e2e | Retry a failed Save (#14) | Open a Save showing "Couldn't process this link" (save an unreachable URL from the phone, then fix the cause). Click **Try again** in the panel | `POST /saves/:id/retry` → the panel shows "Sorting with AI…", then a fresh title, summary and Category without a reload; the phone updates too |
+| TC-WEB-17 | P1 | web | Panel on narrower windows (#14) | Open a Save at 1280px wide, then resize to ~900px and ~390px. At 900px click the dimmed grid | 1280: the panel sits beside the grid and the grid narrows. 900: it covers the grid with a dimmed backdrop; clicking the backdrop closes it. 390: it fills the width. No horizontal scrolling at any size; light and dark both readable |
 
 ## 19 · Sync
 
@@ -270,10 +276,10 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 | Appearance 15 | 2 | all |
 | Data retention 16 | 2 | J12 |
 | Analytics 17 | 2 | — |
-| Web app 18 | 11 | — |
+| Web app 18 | 17 | — |
 | Sync 19 | 9 | — |
 
-**Total: 117 cases (P0: 45 · P1: 64 · P2: 8 — plus the P0 gate, so 46 P0 rows in all).**
+**Total: 123 cases (P0: 48 · P1: 67 · P2: 8 — plus the P0 gate, so 49 P0 rows in all).**
 
 > Paywall wiring landed 2026-11-23 (FIX-20261123-01); TC-SUB-01 is no longer known-blocked.
 >
@@ -285,6 +291,7 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 |-------------|------------|--------|
 | 1.0 | 2026-09-18 17:33 | Initial catalogue: 64 cases across 15 areas. |
 | 1.1 | 2026-09-18 18:30 | +4 regression cases for the wave-2 fixes (AUTH-07, LIB-09, SORT-05, CAT-05); AUTH-01/03, ACT-03, NOTIF-03 sharpened; paywall known-blocked note. |
+| 2.0 | 2026-12-02 | Web app tickets #9–#14: new §18 Web app (WEB-01…17, including the reading panel WEB-12…17) and §19 Sync, +AUTH-11, ENG-02 rewritten, +ENG-03/04, gate covers the web build. |
 | 1.9 | 2026-11-30 13:30 | LIB-03 rewritten for PRD §3.3.8 search: notes, all categories, highlight, no-results. |
 | 1.8 | 2026-11-30 10:30 | +AUTH-10 (Google sign-in: first time, returning, cancelled). |
 | 1.7 | 2026-11-24 16:47 | Corrected the priority split, which had been mis-tallied since v1.0 (per-section counts were right). The P0 run can now be driven by `scripts/first-deploy-wizard.sh`, which records to `docs/test-runs/`. |

@@ -65,7 +65,7 @@ Response 204: No Content.
 Soft delete: sets saves.deleted_at = NOW(). Record excluded from all GET queries. Purged after 7 days by cron.
 POST /saves/:id/restore
 Response 200: full restored save object.
-Clears deleted_at on a soft-deleted save (the undo path). Status and done/skipped timestamps are untouched by delete, so the save comes back exactly as it was. 404 if the save is not deleted, not owned, or already purged. (Added 2026-09-18 — undo-after-delete previously had no working server path, since PATCH filters deleted rows.)
+Clears deleted_at on a soft-deleted save (the undo path). Status and done/skipped timestamps are untouched by delete, so the save comes back exactly as it was. 404 if the save is not deleted, not owned, or already purged. (Added 2026-09-18 — undo-after-delete previously had no working server path, since PATCH filters deleted rows.) Clients send it only after their DELETE has finished: a restore that overtakes the delete finds nothing to restore (the web app waits for it, 2026-12-02, #14).
 4. Categories Endpoints
 GET /categories
 Response 200:
@@ -119,7 +119,7 @@ Request: { save_id: 'uuid', action: 'opened' | 'skipped' | 'done' }
 Backend: inserts row into user_engagement_signals. This feeds the AI smart sort algorithm.
 Response 200: { recorded: true, streak_count: 4 }
 streak_count is the Streak after this signal (added 2026-12-02, ADR-0029). 'opened' counts today towards it, in the user's timezone: the same day changes nothing, the next day adds 1, any later day sets it to 1. The update is a single atomic statement, so simultaneous signals from two devices count once. 'done' and 'skipped' don't change it and return the current value. Clients celebrate a milestone (3, 7, 14, 30, 60, 100) when streak_count rises onto one.
-Call this from the mobile app and the web app: on 'opened' → when user taps a card to open detail view. On 'done' → when user marks done. On 'skipped' → when user marks skipped.
+Call this from the mobile app and the web app: on 'opened' → when user taps a card to open detail view (web: once each time the reading panel opens a Save, including from a `?save=` address; added 2026-12-02, #14). On 'done' → when user marks done. On 'skipped' → when user marks skipped. Send it after the status PATCH succeeds.
 8. WebSocket / Realtime
 Oshi uses Supabase Realtime (not custom WebSockets) for live updates. This is how Sync works: a change made in either app, or by the server (AI worker, nightly purge), reaches every other signed-in device within seconds.
 Tables in the `supabase_realtime` publication: `saves`, `categories`, `users` (manual migration `20261202_realtime_sync.sql`). Row-level security (PRD §5.4) limits each person to their own rows.

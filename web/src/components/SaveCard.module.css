@@ -1,4 +1,5 @@
 .card {
+  position: relative;
   display: flex;
   flex-direction: column;
   background: var(--color-surface);
@@ -12,6 +13,35 @@
 .card[data-status='done'],
 .card[data-status='skipped'] {
   opacity: 0.7;
+}
+
+.card:hover {
+  border-color: var(--color-text-muted);
+}
+
+/* The Save open in the reading panel */
+.card[data-selected] {
+  opacity: 1;
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 1px var(--color-accent), var(--shadow-card);
+}
+
+.card:has(.open:focus-visible) {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* The title's button covers the whole card, so a click anywhere opens it. */
+.open {
+  all: unset;
+  cursor: pointer;
+}
+
+.open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
 }
 
 .thumb {

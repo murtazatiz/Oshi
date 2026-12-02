@@ -20,6 +20,24 @@ Entry template:
 
 ---
 
+## 2026-12-02 — Web app planning follow-ups (on `main`)
+
+### FIX-20261202-01 — The server never knew anyone's time zone, so the Morning Digest came at 08:00 UTC
+- **Area:** app + backend · **Severity:** bug
+- **Symptom:** The Pro Morning Digest arrived at 08:00 UTC for everyone (13:30 in India), not 08:00 local. Found while building the Streak, which also counts days in `users.timezone`.
+- **Root cause:** `PATCH /users/me` accepted `timezone`, but the phone app never sent it, so every account kept the `UTC` default. The server also accepted any string.
+- **Fix:** `App.tsx` sends the device's IANA zone (`utils/timeZone.ts`) whenever it differs from the profile's. `GET /users/me` now returns `timezone`, and `PATCH /users/me` refuses anything that isn't an IANA zone (400).
+- **Verified by:** backend `npm run lint`, app `npx tsc --noEmit`; time-zone helpers run against Postgres 16 (scratch harness). On-device: TC-ENG-04, TC-NOTIF-05.
+- **Commit:** see git log · **Related:** ADR-0029, PRD §3.7.2
+
+### FIX-20261202-02 — The Streak never counted, its flame was never shown, and milestones replayed on every launch
+- **Area:** app + backend · **Severity:** bug (PRD §3.4.4 drift)
+- **Symptom:** Profile always showed a 0-day streak. The Library header had no flame counter. Had the count ever been 3 or 7, the celebration would have played at every app launch.
+- **Root cause:** Nothing wrote `users.streak_count`. `StreakDisplay` existed but no screen rendered it. `App.tsx` called `checkMilestone` with the profile's count on every sign-in.
+- **Fix:** The server counts it (`services/streakService.ts`, ADR-0029) on each `opened` signal and decays it on read. The signal response carries `streak_count`; `subscriptionStore.applyStreakFromSignal` shows it and celebrates only when it rises onto a milestone. The Library header shows `StreakDisplay`; Profile reads the same value.
+- **Verified by:** 25 checks of `streakService` against a real Postgres 16, covering same day, next day, a skipped day, 23:30/00:30 IST, 12 simultaneous signals counting once, read decay, and a westward time-zone move. Gate passes. On-device: TC-ENG-02, TC-ENG-03.
+- **Commit:** see git log · **Related:** ADR-0029, #11
+
 ## 2026-11-30 — Google sign-in and search (10:30–13:30 UTC, branch `claude/claude-md-mm3k18orohhzfkc4-Y2yiI`)
 
 ### FIX-20261130-02 — Search missed notes, stayed inside the open tab, and had no highlight or no-results message

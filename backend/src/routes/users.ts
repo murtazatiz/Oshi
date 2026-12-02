@@ -6,6 +6,7 @@ import { supabaseAdmin } from '../middleware/auth';
 import { AppError, Errors } from '../middleware/errorHandler';
 import { purgeDate } from '../services/purgeService';
 import { accountFromAuthUser, provisionUser } from '../services/userProvisioning';
+import { displayedStreak, isValidTimeZone } from '../services/streakService';
 import { prisma } from '../lib/prisma';
 
 const router = Router();
@@ -41,7 +42,12 @@ const avatarUpload = multer({
 
 const PatchMeSchema = z.object({
   display_name: z.string().min(1).max(100).optional(),
-  timezone: z.string().min(1).max(100).optional(),
+  timezone: z
+    .string()
+    .min(1)
+    .max(100)
+    .refine(isValidTimeZone, 'timezone must be an IANA time zone, e.g. "Asia/Kolkata"')
+    .optional(),
   notification_permission: z.enum(['not_asked', 'granted', 'denied']).optional(),
   /**
    * Updated by the app on every foreground event (PRD §3.4.2).
@@ -70,6 +76,8 @@ function formatUser(user: {
   subscriptionStatus: string;
   subscriptionExpiresAt: Date | null;
   streakCount: number;
+  streakLastEngagedDate: Date | null;
+  timezone: string;
   itemsSavedThisMonth: number;
   notificationPermission: string;
   reminderTime: string;
@@ -81,7 +89,9 @@ function formatUser(user: {
     id: user.id,
     email: user.email,
     subscription_status: user.subscriptionStatus,
-    streak_count: user.streakCount,
+    // Lapsed streaks read as 0 without a nightly job (ADR-0029)
+    streak_count: displayedStreak(user),
+    timezone: user.timezone,
     items_saved_this_month: user.itemsSavedThisMonth,
     notification_permission: user.notificationPermission,
     reminder_time: user.reminderTime,
@@ -108,6 +118,8 @@ const userSelect = {
   subscriptionStatus: true,
   subscriptionExpiresAt: true,
   streakCount: true,
+  streakLastEngagedDate: true,
+  timezone: true,
   itemsSavedThisMonth: true,
   notificationPermission: true,
   reminderTime: true,

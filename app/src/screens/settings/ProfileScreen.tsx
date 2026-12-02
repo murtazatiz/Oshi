@@ -32,6 +32,7 @@ import { useNavigation } from '@react-navigation/native';
 
 import { useTheme } from '../../theme/ThemeContext';
 import { useAuthStore } from '../../store/authStore';
+import { useSubscriptionStore } from '../../store/subscriptionStore';
 import { apiClient } from '../../services/apiClient';
 import analytics from '../../services/analytics';
 
@@ -58,6 +59,8 @@ export default function ProfileScreen(): React.JSX.Element {
   const { spacing, borderRadius } = theme;
 
   const user = useAuthStore((s) => s.user);
+  // The live Streak (updated by each 'opened' signal), not the profile snapshot
+  const streakCount = useSubscriptionStore((s) => s.streakCount);
   const setUser = useAuthStore((s) => s._setSession); // we patch user via store internals
   const authStore = useAuthStore();
 
@@ -238,11 +241,11 @@ export default function ProfileScreen(): React.JSX.Element {
           )}
 
           {/* Streak */}
-          {user.streakCount > 0 && (
+          {streakCount > 0 && (
             <View style={styles.streakRow}>
               <Text style={styles.streakFlame}>🔥</Text>
               <Text style={[styles.streakCount, { color: colors.textPrimary }]}>
-                {user.streakCount} day streak
+                {streakCount} day streak
               </Text>
             </View>
           )}
@@ -310,7 +313,7 @@ export default function ProfileScreen(): React.JSX.Element {
             </View>
             <View style={[styles.statDivider, { backgroundColor: colors.border }]} />
             <View style={styles.statCell}>
-              <Text style={[styles.statNumber, { color: colors.accent }]}>{user.streakCount}</Text>
+              <Text style={[styles.statNumber, { color: colors.accent }]}>{streakCount}</Text>
               <Text style={[styles.statLabel, { color: colors.textMuted }]}>Streak</Text>
             </View>
             <View style={[styles.statDivider, { backgroundColor: colors.border }]} />

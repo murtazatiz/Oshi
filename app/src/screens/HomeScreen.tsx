@@ -48,6 +48,7 @@ import {
 import { openPaywall } from '../services/paywall';
 import analytics from '../services/analytics';
 import { CategoryPickerSheet } from '../components/CategoryPickerSheet';
+import StreakDisplay from '../components/StreakDisplay';
 import { useTheme } from '../theme/ThemeContext';
 import { useAuthStore } from '../store/authStore';
 import {
@@ -951,15 +952,19 @@ export default function HomeScreen(): React.JSX.Element {
             )}
           </View>
 
-          {/* Row 2: Sort (left), view toggle, refresh, + (right) */}
+          {/* Row 2: Sort + Streak (left), view toggle, refresh, + (right) */}
           <View style={styles.headerActionsRow}>
-            <TouchableOpacity
-              onPress={() => setSortPickerVisible(true)}
-              style={[styles.iconBtn, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: borderRadius.sm }]}
-              accessibilityLabel="Sort options"
-            >
-              <Text style={styles.iconBtnText}>⇅</Text>
-            </TouchableOpacity>
+            <View style={styles.headerActionsLeft}>
+              <TouchableOpacity
+                onPress={() => setSortPickerVisible(true)}
+                style={[styles.iconBtn, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: borderRadius.sm }]}
+                accessibilityLabel="Sort options"
+              >
+                <Text style={styles.iconBtnText}>⇅</Text>
+              </TouchableOpacity>
+              {/* PRD §3.4.4: flame counter in the Library header; hidden at 0 */}
+              <StreakDisplay compact />
+            </View>
             <View style={styles.headerActionsRight}>
               <TouchableOpacity
                 onPress={toggleViewMode}
@@ -1153,6 +1158,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  headerActionsLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   headerActionsRight: {
     flexDirection: 'row',

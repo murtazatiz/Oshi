@@ -26,7 +26,11 @@ export default function StreakDisplay({ count, compact }: StreakDisplayProps): R
   if (displayCount <= 0) return null;
 
   return (
-    <View style={[styles.container, compact && styles.containerCompact]}>
+    <View
+      style={[styles.container, compact && styles.containerCompact]}
+      accessible
+      accessibilityLabel={`${displayCount} day streak`}
+    >
       <Text style={[styles.flame, compact && styles.flameCompact]}>🔥</Text>
       <Text
         style={[

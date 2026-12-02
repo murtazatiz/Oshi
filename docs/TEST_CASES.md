@@ -3,7 +3,7 @@
 > The regression catalogue. **Before merging any feature, run the sections it touches; before any release, run every P0.**
 > When you add a feature, add its cases here in the same PR — a feature without cases is untested by definition.
 >
-> **Doc version:** 1.0 · **Created:** 2026-09-18 17:33 UTC · **Last updated:** 2026-12-02 (live Sync on the phone, #10) · **App/Backend:** 1.0.0
+> **Doc version:** 1.0 · **Created:** 2026-09-18 17:33 UTC · **Last updated:** 2026-12-02 (server-counted Streak, #11) · **App/Backend:** 1.0.0
 
 ## How to run
 
@@ -169,7 +169,9 @@ Status legend for cases themselves: *Active* unless marked **Retired** (IDs are 
 | ID | P | Type | Case | Steps | Expected |
 |----|---|------|------|-------|----------|
 | TC-ENG-01 | P1 | api | Signals recorded | Open, skip, done a save; `POST /engagement/signal` each | Rows in `user_engagement_signals` with correct action + save; smart sort shifts accordingly over time |
-| TC-ENG-02 | P2 | app | Streak hard reset | Active two days, skip a day, return | Streak was 2, resets to 1 on return (no freeze — post-v1); milestone overlay fires at thresholds |
+| TC-ENG-02 | P1 | api | Server counts the Streak (rewritten 2026-12-02, ADR-0029) | Set `users.timezone` = `Asia/Kolkata`. `POST /engagement/signal {action:"opened"}` twice on one local day; again the next local day; then skip a local day and open again. Separately: open at 23:30 IST and again at 00:30 IST. Fire two `opened` signals at the same moment (two terminals). Then set `streak_last_engaged_date` to three days ago and `GET /users/me` | Responses: 1, 1, 2, then 1 after the skipped day. 23:30 and 00:30 IST count as two days (1 → 2). The simultaneous pair adds 1 once. `GET /users/me` returns `streak_count: 0` for the lapsed streak; the stored column is unchanged until the next open, which returns 1. `done`/`skipped` signals return the current value without changing it |
+| TC-ENG-03 | P1 | app | Flame counter and milestones | Phone: with a 2-day Streak from yesterday, open a Save today; open another; quit and reopen the app; look at the Library header and Profile | The Library header flame shows 3 after the first open, and the milestone overlay plays once. The second open and reopening the app don't play it again. Profile's streak row and Streak stat show 3. At 0 the header flame is hidden |
+| TC-ENG-04 | P1 | e2e | Time zone kept in step | Fresh sign-in on a phone set to Asia/Kolkata; then change the phone's time zone to Europe/London and relaunch the app | `users.timezone` becomes `Asia/Kolkata`, then `Europe/London` after relaunch. `PATCH /users/me {"timezone":"Mars/Base"}` returns 400 `VALIDATION_ERROR` |
 
 ## 13 · Security & API conventions
 
@@ -259,7 +261,7 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 | Offline 9 | 4 | J3 |
 | Notifications 10 | 10 | J4 |
 | Subscription 11 | 10 | J9 |
-| Engagement 12 | 2 | J11 |
+| Engagement 12 | 4 | J11 |
 | Security 13 | 6 | — |
 | Deep links 14 | 1 | J4, J12 |
 | Appearance 15 | 2 | all |
@@ -268,7 +270,7 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 | Web app 18 | 9 | — |
 | Sync 19 | 9 | — |
 
-**Total: 112 cases (P0: 43 · P1: 60 · P2: 9 — plus the P0 gate, so 44 P0 rows in all).**
+**Total: 114 cases (P0: 43 · P1: 63 · P2: 8 — plus the P0 gate, so 44 P0 rows in all).**
 
 > Paywall wiring landed 2026-11-23 (FIX-20261123-01); TC-SUB-01 is no longer known-blocked.
 >

@@ -193,10 +193,12 @@ Search bar is always visible at the top of the Library. Searching is real-time (
 •	On the day of expiry: show in-app banner at the top of the Library — 'Your Pro trial ends today — upgrade to keep everything' with 'Upgrade Now' CTA button.
 •	Both notifications use RevenueCat's entitlement expiry webhook to trigger. Backend receives webhook, schedules the notifications.
 3.4.4 Streak System
-•	Streak increments by 1 each day the user opens the app via a reminder notification AND views at least one content detail.
-•	Streak resets to 0 if user misses a day entirely (no engagement on their reminder day) — Duolingo-style hard reset.
+•	The streak is the number of days in a row on which the user opened at least one save (its content detail), in either the phone app or the web app. Arriving from a reminder is not required, and reminder days are not special. (Changed 2026-12-01, ADR-0029; previously: opened via a reminder notification AND viewed a content detail.)
+•	Days follow the user's own time zone (users.timezone), which the apps keep in step with the device.
+•	The server counts it when either app reports an 'opened' engagement signal: the same day changes nothing, the next day adds 1, any later day starts again at 1. Both apps only display it.
+•	Streak resets to 0 if user misses a day entirely (no save opened that day) — Duolingo-style hard reset. A missed day shows as 0 straight away, without waiting for the next open.
 •	Grace period: NONE. Missing one day resets to zero. This is intentional and motivating.
-•	Streak milestones with celebrations: 3, 7, 14, 30, 60, 100 days.
+•	Streak milestones with celebrations: 3, 7, 14, 30, 60, 100 days. A milestone is celebrated when an open moves the streak onto it, not when the app is reopened at that count.
 •	Milestone celebration: full-screen confetti animation (react-native-confetti-cannon) + strong haptic (NotificationFeedbackType.Success) + in-app badge unlocked.
 •	Streak displayed as a flame emoji counter on the home screen header.
 •	Streak freeze: NOT available in v1. Users who want grace periods can upgrade to Pro in a future version that offers streak freezes.

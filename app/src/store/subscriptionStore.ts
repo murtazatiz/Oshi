@@ -53,11 +53,14 @@ interface SubscriptionActions {
   /** Restore previous purchases */
   restore: () => Promise<boolean>;
 
-  /** Update streak from server data */
+  /** Show the server's Streak (profile load); never celebrates */
   setStreak: (count: number) => void;
 
-  /** Check if the new streak hits a milestone and trigger celebration */
-  checkMilestone: (count: number) => void;
+  /**
+   * Show the Streak an 'opened' signal returned (ADR-0029), and celebrate when
+   * it has just risen onto a milestone (3, 7, 14, 30, 60, 100).
+   */
+  applyStreakFromSignal: (count: number) => void;
 
   /** Clear the active milestone after celebration animation */
   clearMilestone: () => void;
@@ -130,8 +133,10 @@ export const useSubscriptionStore = create<SubscriptionState & SubscriptionActio
       if (previous > 1 && count < previous) analytics.streakReset(previous);
     },
 
-    checkMilestone: (count) => {
-      if ((STREAK_MILESTONES as readonly number[]).includes(count)) {
+    applyStreakFromSignal: (count) => {
+      const previous = get().streakCount;
+      get().setStreak(count);
+      if (count > previous && (STREAK_MILESTONES as readonly number[]).includes(count)) {
         set({ activeMilestone: count });
         // PRD §3.4.4 — NotificationFeedbackType.Success on milestone
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);

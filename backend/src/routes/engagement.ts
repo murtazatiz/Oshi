@@ -4,6 +4,7 @@ import { requireAuth } from '../middleware/auth';
 import { Errors } from '../middleware/errorHandler';
 import { prisma } from '../lib/prisma';
 import { invalidateSmartSortCache } from '../services/smartSortService';
+import { currentStreak, recordOpenedDay } from '../services/streakService';
 
 const router = Router();
 
@@ -36,7 +37,11 @@ const PostSignalSchema = z.object({
 // After inserting the signal, the smart sort cache for this user is
 // invalidated so the next GET /saves reflects the updated preference model.
 //
-// API contract §7: returns { recorded: true } on success.
+// 'opened' also counts today towards the Streak (ADR-0029), in the person's
+// own time zone. Both apps send it, so the Streak is the same in each.
+//
+// API contract §7: returns { recorded: true, streak_count } on success, where
+// streak_count is the Streak after this signal.
 // ─────────────────────────────────────────────────────────────────────────────
 router.post(
   '/signal',
@@ -84,7 +89,10 @@ router.post(
       // Always invalidates 'all' key + the specific category key.
       await invalidateSmartSortCache(userId, save.categoryId);
 
-      res.json({ recorded: true });
+      const streakCount =
+        action === 'opened' ? await recordOpenedDay(userId) : await currentStreak(userId);
+
+      res.json({ recorded: true, streak_count: streakCount });
     } catch (err) {
       next(err);
     }

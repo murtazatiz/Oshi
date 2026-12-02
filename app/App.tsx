@@ -25,6 +25,7 @@ import {
   resetAnalyticsUser,
 } from './src/services/analytics';
 import { apiClient } from './src/services/apiClient';
+import { deviceTimeZone } from './src/utils/timeZone';
 import MilestoneCelebration from './src/components/MilestoneCelebration';
 import { AccountRestorePrompt } from './src/components/AccountRestorePrompt';
 import ShareExtensionHandler from './share-extension/ShareExtension';
@@ -68,7 +69,6 @@ function AuthInitialiser(): null {
   const refreshSubs = useSubscriptionStore((s) => s.refresh);
   const setServerFlags = useSubscriptionStore((s) => s.setServerFlags);
   const setStreak = useSubscriptionStore((s) => s.setStreak);
-  const checkMilestone = useSubscriptionStore((s) => s.checkMilestone);
 
   useEffect(() => {
     void initialise();
@@ -119,10 +119,30 @@ function AuthInitialiser(): null {
         // RevenueCat may not be available in Expo Go — non-fatal
       }
       setServerFlags({ subscriptionStatus: user.subscriptionStatus });
-      setStreak(user.streakCount);
-      checkMilestone(user.streakCount);
     })();
   }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The flame counter shows the server's Streak (ADR-0029). A profile load
+  // never celebrates; only an 'opened' signal crossing a milestone does
+  // (ContentDetailScreen), so reopening the app at 7 days doesn't replay it.
+  useEffect(() => {
+    if (user) setStreak(user.streakCount);
+  }, [user?.id, user?.streakCount]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Days for the Streak and the Morning Digest's 08:00 follow users.timezone,
+  // so tell the server when the device's zone differs (first run, travel).
+  useEffect(() => {
+    if (!user) return;
+    const zone = deviceTimeZone();
+    if (!zone || zone === user.timezone) return;
+    void apiClient
+      .patch('/users/me', { timezone: zone })
+      .then(() => {
+        const current = useAuthStore.getState().user;
+        if (current?.id === user.id) useAuthStore.setState({ user: { ...current, timezone: zone } });
+      })
+      .catch(() => {/* retried on the next launch */});
+  }, [user?.id, user?.timezone]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return null;
 }

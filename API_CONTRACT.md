@@ -81,7 +81,8 @@ Backend: finds the user's 'Other' category. Moves all saves from deleted categor
 5. Users Endpoints
 GET /users/me
 Response 200:
-{ "id": "uuid", "email": "user@example.com", "display_name": "Murtaza",   "avatar_url": "https://supabase.co/storage/v1/object/sign/avatars/uuid/profile.jpg?token=...",   "subscription_status": "pro", "subscription_expires_at": "2026-03-14T00:00:00Z",   "streak_count": 7, "items_saved_this_month": 45,   "notification_permission": "granted", "reminder_time": "19:00:00+00",   "reminder_days": ["mon","tue","wed","thu","fri","sat","sun"],   "morning_digest": false }
+{ "id": "uuid", "email": "user@example.com", "display_name": "Murtaza",   "avatar_url": "https://supabase.co/storage/v1/object/sign/avatars/uuid/profile.jpg?token=...",   "subscription_status": "pro", "subscription_expires_at": "2026-03-14T00:00:00Z",   "streak_count": 7, "items_saved_this_month": 45,   "notification_permission": "granted", "reminder_time": "19:00:00+00",   "reminder_days": ["mon","tue","wed","thu","fri","sat","sun"],   "morning_digest": false, "timezone": "Asia/Kolkata" }
+streak_count is read-time decayed (added 2026-12-02, ADR-0029): 0 when the last day a save was opened is before yesterday in the user's timezone, so a missed day shows as 0 without a nightly job. timezone is the IANA zone the server counts days in (default "UTC"); PATCH /users/me accepts timezone and returns 400 VALIDATION_ERROR for anything that isn't an IANA zone. The apps send the device's zone when it differs. The same two fields appear in every user object (PATCH /users/me, POST /users/me/restore).
 Computed flags, present only when true: notification_reask_due, trial_expiry_banner_due, upsell_banner_due (trial users whose account is ≥ 5 days old — PRD §8.3 day-5 soft upsell; the app snoozes it for 7 days on dismiss), downgrade_banner_due (free plan — PRD §3.7.4 banner; the app dismisses it per session). (Audiences revised 2026-11-24, ADR-0023.) (morning_digest and upsell_banner_due added 2026-11-23.)
 First social sign-in (added 2026-11-30, ADR-0026): if the caller's Supabase account has no Oshi account yet (Google or Apple sign-in), this request creates it (user row, 11 default categories, 7-day trial) and the response carries just_created: true. Only that first response has the flag.
 Account pending deletion (PRD §3.7.5): account_deleted_at and purge_after (ISO timestamps) are present while the account is soft-deleted but still restorable. (Added 2026-11-24.)
@@ -115,8 +116,9 @@ Response: always return 200 immediately to acknowledge. Process asynchronously i
 POST /engagement/signal
 Request: { save_id: 'uuid', action: 'opened' | 'skipped' | 'done' }
 Backend: inserts row into user_engagement_signals. This feeds the AI smart sort algorithm.
-Response 200: { recorded: true }
-Call this from the mobile app: on 'opened' → when user taps a card to open detail view. On 'done' → when user marks done. On 'skipped' → when user marks skipped.
+Response 200: { recorded: true, streak_count: 4 }
+streak_count is the Streak after this signal (added 2026-12-02, ADR-0029). 'opened' counts today towards it, in the user's timezone: the same day changes nothing, the next day adds 1, any later day sets it to 1. The update is a single atomic statement, so simultaneous signals from two devices count once. 'done' and 'skipped' don't change it and return the current value. Clients celebrate a milestone (3, 7, 14, 30, 60, 100) when streak_count rises onto one.
+Call this from the mobile app and the web app: on 'opened' → when user taps a card to open detail view. On 'done' → when user marks done. On 'skipped' → when user marks skipped.
 8. WebSocket / Realtime
 Oshi uses Supabase Realtime (not custom WebSockets) for live updates. This is how Sync works: a change made in either app, or by the server (AI worker, nightly purge), reaches every other signed-in device within seconds.
 Tables in the `supabase_realtime` publication: `saves`, `categories`, `users` (manual migration `20261202_realtime_sync.sql`). Row-level security (PRD §5.4) limits each person to their own rows.

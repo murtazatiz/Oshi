@@ -17,8 +17,11 @@ export interface AuthUser {
   displayName: string;
   avatarUrl: string | undefined;
   subscriptionStatus: 'free' | 'trial' | 'pro' | 'cancelled';
+  /** The server's last-known Streak (decayed); subscriptionStore holds the live value */
   streakCount: number;
   itemsSavedThisMonth: number;
+  /** users.timezone; the app keeps it in step with the device (App.tsx) */
+  timezone?: string;
 }
 
 /** Outcome of a completed Google sign-in; null from signInWithGoogle means the user backed out. */
@@ -135,6 +138,7 @@ async function fetchProfile(): Promise<ProfileResult> {
       subscription_status: AuthUser['subscriptionStatus'];
       streak_count: number;
       items_saved_this_month: number;
+      timezone?: string;
       account_deleted_at?: string;
       purge_after?: string;
       just_created?: boolean;
@@ -147,6 +151,7 @@ async function fetchProfile(): Promise<ProfileResult> {
         subscriptionStatus: d.subscription_status,
         streakCount: d.streak_count,
         itemsSavedThisMonth: d.items_saved_this_month,
+        ...(d.timezone ? { timezone: d.timezone } : {}),
       },
       pendingRestore:
         d.account_deleted_at && d.purge_after
@@ -187,6 +192,7 @@ function mapUser(supabaseUser: User, profile?: Partial<AuthUser>): AuthUser {
     subscriptionStatus: profile?.subscriptionStatus ?? 'trial',
     streakCount: profile?.streakCount ?? 0,
     itemsSavedThisMonth: profile?.itemsSavedThisMonth ?? 0,
+    ...(profile?.timezone ? { timezone: profile.timezone } : {}),
   };
 }
 

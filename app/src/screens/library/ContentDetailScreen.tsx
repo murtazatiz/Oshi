@@ -44,6 +44,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useTheme } from '../../theme/ThemeContext';
 import { apiClient } from '../../services/apiClient';
 import { useSavesStore } from '../../store/savesStore';
+import { useSubscriptionStore } from '../../store/subscriptionStore';
 import analytics from '../../services/analytics';
 import type { SaveData } from '../../components/OshiCard';
 import { CategoryPickerSheet } from '../../components/CategoryPickerSheet';
@@ -145,10 +146,20 @@ export default function ContentDetailScreen(): React.JSX.Element {
 
   // ── Engagement signal: opened ───────────────────────────────────────────
 
+  // The response carries the Streak the server just counted (ADR-0029); it
+  // drives the flame counter and the milestone celebration.
   useEffect(() => {
     if (!save) return;
     void apiClient
-      .post('/engagement/signal', { save_id: save.id, action: 'opened' })
+      .post<{ recorded: boolean; streak_count?: number }>('/engagement/signal', {
+        save_id: save.id,
+        action: 'opened',
+      })
+      .then((res) => {
+        if (typeof res.data.streak_count === 'number') {
+          useSubscriptionStore.getState().applyStreakFromSignal(res.data.streak_count);
+        }
+      })
       .catch(() => {/* non-fatal */});
     analytics.saveOpened({ save_id: save.id, platform: save.platform, content_type: save.content_type ?? undefined });
   }, [save?.id]); // eslint-disable-line react-hooks/exhaustive-deps

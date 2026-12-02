@@ -109,9 +109,9 @@ Tap Retry → `POST /saves/:id/retry` (only valid from `failed`) → card return
 
 ## J11 — Streaks & celebration
 
-**Trigger:** daily activity. **Covers:** TC-ENG-02.
+**Trigger:** opening a Save, in either app. **Covers:** TC-ENG-02, TC-ENG-03, TC-ENG-04.
 
-Streak counter increments on qualifying daily activity, hard-resets on a missed day (Duolingo-style); milestone overlay celebrates thresholds.
+Opening a Save sends `POST /engagement/signal {action:"opened"}`; the server counts the day in the person's time zone (ADR-0029) and returns the Streak, which the Library header flame and Profile show. A day without an opened Save resets it (Duolingo-style; reads as 0 straight away). The milestone overlay plays when an open moves the Streak onto 3, 7, 14, 30, 60 or 100.
 
 ## J12 — Account lifecycle
 

@@ -327,11 +327,18 @@
 @media (max-width: 800px) {
   .shell {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: var(--header-height) auto 1fr;
+    grid-template-rows: var(--header-height) auto auto 1fr;
     grid-template-areas:
       'header'
+      'banner'
       'sidebar'
       'main';
+  }
+
+  /* The phone app suggestion (#24): CSS shows it below 768px only. */
+  .phoneAppBanner {
+    grid-area: banner;
+    margin: var(--space-sm) var(--space-md) 0;
   }
 
   .sidebar {

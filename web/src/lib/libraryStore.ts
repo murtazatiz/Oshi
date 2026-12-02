@@ -176,11 +176,14 @@ interface LibraryActions {
   /** POST /users/avatar with a JPEG from lib/avatar.ts. */
   uploadAvatar: (photo: Blob) => Promise<SettingsOutcome>;
   /** PATCH /notifications/settings: time (UTC), days, Morning Digest (Pro). */
-  saveReminders: (changes: {
-    reminder_time?: string;
-    reminder_days?: ReminderDay[];
-    morning_digest?: boolean;
-  }) => Promise<SettingsOutcome>;
+  saveReminders: (
+    changes: {
+      reminder_time?: string;
+      reminder_days?: ReminderDay[];
+      morning_digest?: boolean;
+    },
+    opts?: { via?: 'settings' | 'onboarding' },
+  ) => Promise<SettingsOutcome>;
   /** PATCH /categories/:id: a Category's own reminder time (UTC, Pro), or null for none. */
   setCategoryReminder: (id: string, time: string | null) => Promise<SettingsOutcome>;
 
@@ -1109,12 +1112,13 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
       }
     },
 
-    async saveReminders(changes) {
+    async saveReminders(changes, opts) {
       try {
         const saved = await api<ReminderSettingsResponse>('/notifications/settings', { method: 'PATCH', body: changes });
         set((s) => (s.profile ? { profile: { ...s.profile, ...saved } } : {}));
         const local = parseLocalTime(utcTimetzToLocal(saved.reminder_time));
-        if (local) analytics.settingsReminderSaved(local.hour, saved.reminder_days.length);
+        if (local && opts?.via === 'onboarding') analytics.notificationReminderSet(local.hour, saved.reminder_days.length);
+        else if (local) analytics.settingsReminderSaved(local.hour, saved.reminder_days.length);
         return { kind: 'done' };
       } catch (err) {
         return settingsFailure(err, "Couldn't save your reminders.", 'The Morning Digest comes with Oshi Pro.');

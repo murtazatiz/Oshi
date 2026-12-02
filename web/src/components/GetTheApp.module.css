@@ -1,0 +1,161 @@
+/* ── Store links ─────────────────────────────────────────────────────────── */
+
+.storeLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+.storeLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0 var(--space-md);
+  border-radius: var(--radius-pill);
+  background: var(--color-text-primary);
+  color: var(--color-background);
+  font: var(--text-body-small);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.storeLinks[data-size='large'] {
+  flex-direction: column;
+  width: 100%;
+}
+
+.storeLinks[data-size='large'] .storeLink {
+  min-height: 48px;
+  font: var(--text-button);
+}
+
+.soon {
+  align-self: flex-start;
+  font: var(--text-body-small);
+  font-weight: 600;
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-md);
+  background: var(--color-sidebar-active);
+  color: var(--color-accent);
+}
+
+/* ── QR code ─────────────────────────────────────────────────────────────── */
+
+.qrBox {
+  flex-shrink: 0;
+  width: 132px;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-xs);
+  text-align: center;
+}
+
+.caption {
+  font: var(--text-caption);
+  color: var(--color-text-secondary);
+}
+
+/* ── Banner on phone-sized browsers ──────────────────────────────────────── */
+
+.banner {
+  display: none;
+  container-type: inline-size;
+  padding: var(--space-sm) var(--space-xs) var(--space-sm) var(--space-md);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-sidebar-active);
+  color: var(--color-text-primary);
+}
+
+/* Narrower than a tablet */
+@media (max-width: 767px) {
+  .banner {
+    display: block;
+  }
+}
+
+/* Narrow (inside a card): the button goes under the words. */
+.bannerInner {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    'icon text close'
+    '. link close';
+  align-items: center;
+  column-gap: var(--space-sm);
+  row-gap: var(--space-xs);
+}
+
+/* Room enough: one row. */
+@container (min-width: 340px) {
+  .bannerInner {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-areas: 'icon text link close';
+  }
+}
+
+.bannerIcon {
+  grid-area: icon;
+  font-size: 22px;
+  line-height: 1;
+}
+
+.bannerText {
+  grid-area: text;
+  min-width: 0;
+  font: var(--text-caption);
+  color: var(--color-text-secondary);
+}
+
+.bannerText strong {
+  display: block;
+  font: var(--text-body-small);
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.bannerLink {
+  grid-area: link;
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 var(--space-md);
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font: var(--text-body-small);
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.bannerClose {
+  grid-area: close;
+  align-self: start;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.bannerClose:hover {
+  color: var(--color-text-primary);
+}
+
+.storeLink:focus-visible,
+.bannerLink:focus-visible,
+.bannerClose:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}

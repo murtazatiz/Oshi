@@ -9,6 +9,7 @@ import { AddLinksDialog } from '@/components/AddLinksDialog';
 import { Avatar } from '@/components/Avatar';
 import { CategoryFormDialog, DeleteCategoryDialog } from '@/components/CategoryDialogs';
 import { CategorySidebar } from '@/components/CategorySidebar';
+import { PhoneAppBanner } from '@/components/GetTheApp';
 import { LibraryToolbar } from '@/components/LibraryToolbar';
 import { MilestoneCelebration } from '@/components/MilestoneCelebration';
 import { SaveCard } from '@/components/SaveCard';
@@ -313,6 +314,9 @@ export function LibraryView() {
           </button>
         </div>
       </header>
+
+      {/* Phone-sized browsers only (#24), and not for an account already using the phone app. */}
+      {profile && !profile.has_push_token && <PhoneAppBanner className={styles.phoneAppBanner} />}
 
       <div className={styles.bottomStack}>
         {!isOnline && (

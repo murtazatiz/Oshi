@@ -183,6 +183,7 @@ function track(event: AnalyticsEvent, properties: EventProps = {}): void {
 
 /** The web's events: the phone's names, for the things the web can do. */
 type AnalyticsEvent =
+  | 'account_created'
   | 'account_signed_in'
   | 'account_signed_out'
   | 'save_created'
@@ -218,12 +219,18 @@ type AnalyticsEvent =
   | 'settings_display_name_changed'
   | 'account_deletion_started'
   | 'account_deletion_confirmed'
-  | 'account_restored';
+  | 'account_restored'
+  | 'onboarding_started'
+  | 'onboarding_step_completed'
+  | 'onboarding_skipped'
+  | 'onboarding_completed'
+  | 'notification_reminder_set';
 
 /** Why the web showed what Pro unlocks (the phone's paywall triggers). */
 export type PaywallTrigger = 'save_limit' | 'category_limit';
 
 const analytics = {
+  accountCreated: () => track('account_created', { method: 'email' }),
   accountSignedIn: () => track('account_signed_in', { method: 'email' }),
   accountSignedOut: () => track('account_signed_out'),
 
@@ -275,6 +282,16 @@ const analytics = {
   accountDeletionStarted: () => track('account_deletion_started'),
   accountDeletionConfirmed: () => track('account_deletion_confirmed'),
   accountRestored: () => track('account_restored'),
+
+  // Onboarding after a web sign-up (#24): the phone's events, with the web's own step numbers.
+  onboardingStarted: () => track('onboarding_started'),
+  onboardingStepCompleted: (step: number, stepName: string) =>
+    track('onboarding_step_completed', { step, step_name: stepName }),
+  onboardingSkipped: (fromStep: number) => track('onboarding_skipped', { from_step: fromStep }),
+  onboardingCompleted: () => track('onboarding_completed'),
+  /** The reminder chosen during onboarding (Settings changes send settings_reminder_saved). */
+  notificationReminderSet: (hour: number, daysCount: number) =>
+    track('notification_reminder_set', { hour, days_count: daysCount }),
 } as const;
 
 export default analytics;

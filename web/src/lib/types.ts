@@ -110,6 +110,12 @@ export interface BulkResponse {
   ids: string[];
 }
 
+/** POST /auth/signup (API contract §2, #24): the new account and its first session. */
+export interface SignupResponse {
+  user: { id: string; email: string; display_name: string; created_at: string };
+  session: { access_token: string; refresh_token: string; expires_at: number };
+}
+
 /** The standard error envelope (API contract §error format). */
 export interface ApiErrorBody {
   error: { code: string; message: string; statusCode: number };

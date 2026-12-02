@@ -1,0 +1,455 @@
+/* Onboarding after a web sign-up (#24): one centred card, a step at a time. */
+
+.page {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 var(--space-md) var(--space-xxl);
+  background: var(--color-background);
+}
+
+.top {
+  width: min(560px, 100%);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  min-height: var(--header-height);
+}
+
+.wordmark {
+  font: var(--text-display);
+  font-size: 24px;
+  line-height: 32px;
+  color: var(--color-accent);
+}
+
+.skipAll {
+  min-height: 44px;
+  padding: 0 var(--space-sm);
+  border: none;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: var(--text-body-small);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.skipAll:hover {
+  color: var(--color-text-primary);
+  text-decoration: underline;
+}
+
+.card {
+  width: min(560px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+  padding: var(--space-xl);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+}
+
+.loading {
+  font: var(--text-body);
+  color: var(--color-text-secondary);
+  text-align: center;
+  padding: var(--space-xl) 0;
+}
+
+/* ── Progress ────────────────────────────────────────────────────────────── */
+
+.progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.stepCount {
+  font: var(--text-caption);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.bar {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.segment {
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--color-border);
+  transition: background 0.3s ease;
+}
+
+.segment[data-done] {
+  background: var(--color-accent);
+}
+
+/* ── A step ──────────────────────────────────────────────────────────────── */
+
+.stepHead {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.icon {
+  font-size: 44px;
+  line-height: 1.1;
+  margin-bottom: var(--space-xs);
+}
+
+.title {
+  font: var(--text-h1);
+}
+
+.title:focus {
+  outline: none;
+}
+
+.intro {
+  font: var(--text-body);
+  color: var(--color-text-secondary);
+}
+
+.intro strong {
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  min-width: 0;
+}
+
+.label {
+  font: var(--text-body-small);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  padding: 0;
+}
+
+.input,
+.timeInput {
+  font: var(--text-body);
+  color: var(--color-text-primary);
+  background: var(--color-background);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 10px var(--space-md);
+  min-height: 48px;
+  width: 100%;
+}
+
+.timeInput {
+  width: 180px;
+  font-size: 20px;
+  font-weight: 600;
+  color-scheme: light dark;
+}
+
+.input:focus,
+.timeInput:focus {
+  border-color: var(--color-accent);
+  outline: none;
+}
+
+.input[aria-invalid='true'],
+.timeInput[aria-invalid='true'] {
+  border-color: var(--color-error);
+}
+
+.hint {
+  font: var(--text-caption);
+  color: var(--color-text-muted);
+}
+
+.problem {
+  font: var(--text-caption);
+  color: var(--color-error);
+}
+
+.error {
+  font: var(--text-body-small);
+  color: var(--color-error);
+  background: color-mix(in srgb, var(--color-error) 10%, transparent);
+  border-radius: var(--radius-sm);
+  padding: var(--space-sm) var(--space-md);
+}
+
+.days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+
+.dayChip {
+  min-width: 52px;
+  min-height: 44px;
+  padding: 0 var(--space-sm);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  font: var(--text-body-small);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dayChip:hover {
+  border-color: var(--color-text-muted);
+}
+
+.dayChip[aria-pressed='true'] {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.primary {
+  min-height: 50px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font: var(--text-button);
+  cursor: pointer;
+}
+
+.primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.secondary {
+  min-height: 44px;
+  border: none;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: var(--text-body-small);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.secondary:hover {
+  color: var(--color-text-primary);
+}
+
+/* ── The first Save ──────────────────────────────────────────────────────── */
+
+.preview {
+  display: flex;
+  gap: var(--space-md);
+  padding: var(--space-md);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-background);
+}
+
+.thumb {
+  position: relative;
+  flex-shrink: 0;
+  width: 112px;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+
+.image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.thumbIcon {
+  font-size: 32px;
+}
+
+.previewBody {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.previewSource {
+  font: var(--text-caption);
+  color: var(--color-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.previewTitle {
+  font: var(--text-body);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.sorting {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  font: var(--text-body-small);
+  font-weight: 600;
+  color: var(--color-accent);
+}
+
+.spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid color-mix(in srgb, var(--color-accent) 30%, transparent);
+  border-top-color: var(--color-accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+.sorted {
+  font: var(--text-body-small);
+  color: var(--color-text-secondary);
+}
+
+.categoryChip {
+  display: inline-block;
+  padding: 2px var(--space-sm);
+  border-radius: var(--radius-pill);
+  background: var(--color-sidebar-active);
+  color: var(--color-text-primary);
+  font-weight: 700;
+  animation: arrive 0.35s ease;
+}
+
+.summary {
+  font: var(--text-body-small);
+  color: var(--color-text-secondary);
+  animation: arrive 0.35s ease;
+}
+
+.previewNote {
+  font: var(--text-body-small);
+  color: var(--color-text-secondary);
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+/* ── The phone app ───────────────────────────────────────────────────────── */
+
+.appBox {
+  display: flex;
+  align-items: center;
+  gap: var(--space-lg);
+  padding: var(--space-md);
+  border-radius: var(--radius-md);
+  background: var(--color-background);
+}
+
+.qr {
+  width: 148px;
+}
+
+.appLinks {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.primary:focus-visible,
+.secondary:focus-visible,
+.skipAll:focus-visible,
+.dayChip:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* Phones: no QR code (this is the phone), full-width card. */
+@media (max-width: 767px) {
+  .qr {
+    display: none;
+  }
+
+  .appBox {
+    padding: 0;
+    background: transparent;
+  }
+}
+
+@media (max-width: 480px) {
+  .page {
+    padding: 0 var(--space-sm) var(--space-xl);
+  }
+
+  .top {
+    padding: 0 var(--space-xs);
+  }
+
+  .card {
+    padding: var(--space-lg) var(--space-md);
+  }
+
+  .dayChip {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .thumb {
+    width: 88px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner,
+  .categoryChip,
+  .summary {
+    animation: none;
+  }
+
+  .segment {
+    transition: none;
+  }
+}

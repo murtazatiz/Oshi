@@ -177,6 +177,18 @@ Started in `web/src/instrumentation-client.ts`; both follow the signed-in accoun
 - **Small screens:** below 480 px the Library header is compact (the Add button is just "+", with "Add links" for screen readers) so the flame fits; below 400 px Sign out moves out of the header and stays in Settings → Account.
 - **The phone** (same ticket): `subscriptionStore.applyStreakFromSignal(count, isNewDay)` uses `streak_new_day` the same way, and falls back to "the count rose onto a milestone" when the server doesn't send it. Needs a new phone build to reach people.
 
+### 3.12 Signing up and onboarding on the web (#24)
+
+- **Sign-up** (`/sign-up`, linked from sign-in; signed-in visitors are sent on to the Library): name, email, password and "Type it again", with the server's rules checked before sending (name 1–100 characters, a valid email, 8+ characters with a number, both passwords the same). The first field with a problem gets the cursor. `POST /auth/signup` makes the account, with the same 11 Categories and 7-day Trial as a phone sign-up; its session goes into Supabase's cookie session (`auth.setSession`). An email that already has an account (409) says so, with a Sign in link. Then the phone's default reminder is stored (7 PM in the browser's time, every day; the server's own default is 7 PM UTC), and the browser goes to `/welcome`.
+- **Who sees onboarding** (`lib/onboarding.ts`): only an account created in this sign-in. Sign-up marks the new account in this tab's sessionStorage, with the step it's on, so a reload carries on at the same step. `/welcome` for any other account (a returning one, another tab, one made on the phone) goes straight to the Library. Signing in never goes to `/welcome`. If the browser blocks storage, `/welcome` shows the steps to whoever sign-up sent there, but can't resume them.
+- **The steps** (`app/welcome/WelcomeView.tsx`), each with its own skip, and **Skip to my Library** at the top:
+  1. **Set your daily reminder:** a time (7 PM to start) and days (every day), stored in UTC from the browser's time zone like Settings (`lib/reminderTime.ts`). A failed save says so and stays on the step.
+  2. **Save your first link:** one pasted link through the Library's add flow (`POST /saves`, `source_app: web`). The Save shows "Sorting with AI…", then, live over Realtime, "Sorted into <Category>" and its summary. A link the AI couldn't read says it's in the Library to retry. Continue doesn't wait for the AI.
+  3. **Get the Oshi phone app:** the email to sign in with, the QR code (not on phone-sized screens) and the store links, or "Coming soon" until `NEXT_PUBLIC_APP_STORE_URL` / `NEXT_PUBLIC_PLAY_STORE_URL` are set. **Go to my Library** finishes.
+  The page also sends "opened Oshi" and the browser's time zone (`lib/presence.ts`), so the account's `timezone` is right from the start.
+- **The phone app banner** (`components/GetTheApp.tsx`, which also holds the store links and QR code that Settings uses): on browsers narrower than 768 px only, "Oshi works best in the phone app" with **Get the app** (`/get-the-app`, which sends a phone to its store once the app is listed) and ×. It shows at the top of sign-in and sign-up, and under the Library header for an account with no phone set up for notifications (`has_push_token` false). The page works as usual underneath. × hides it in that browser for good (`localStorage`).
+- **Analytics** (the phone's names): `account_created { method: email }`, `onboarding_started`, `onboarding_step_completed { step, step_name: reminder_setup | first_save_prompt | get_the_app }` (not sent for a skipped step), `onboarding_skipped { from_step }`, `onboarding_completed`, `notification_reminder_set { hour, days_count }` for the reminder chosen in step 1.
+
 ## 4. Realtime
 
 `services/realtime.ts` (ADR-0013) owns one app-global channel, `library-sync:<userId>`, with `postgres_changes` on `saves` and `categories` (insert, update, delete; inserts and updates filtered to the person's `user_id`, deletes unfiltered because Supabase can't filter them). Each event becomes one savesStore call, which re-derives the visible list once (ADR-0012):
@@ -271,3 +283,4 @@ Root gate: `Main` renders only when `session !== null` **AND** `onboardingStore.
 | 2.3 | 2026-12-02 | Usage and error tracking on the web (§3.9, #21, ADR-0031). |
 | 2.4 | 2026-12-02 | Many Saves at once and keyboard shortcuts on the web (§3.10, #22). |
 | 2.5 | 2026-12-02 | The Streak on the web, `streak_new_day`, compact header on small screens (§3.11, §4, §9, #23). |
+| 2.6 | 2026-12-02 | Signing up and onboarding on the web, and the phone app banner (§3.12, #24). |

@@ -318,6 +318,15 @@ offline queue.
   `last_opened_at` + `timezone` (at most every 5 min) from signed-in pages only,
   so web use skips a phone reminder due within 2h. `/get-the-app` (the Settings
   QR code's target) is in `proxy.ts`'s `OPEN_PATHS`: no session needed.
+- **Sign-up & onboarding** (#24): `/sign-up` (in `proxy.ts`'s `PUBLIC_PATHS`)
+  calls `POST /auth/signup`, hands the session to `auth.setSession`, stores the
+  phone's default reminder (7 PM local), then `/welcome`: reminder time, first
+  link, get the phone app. Only an account created in this sign-in sees it
+  (`lib/onboarding.ts`, a sessionStorage mark with the step); everyone else
+  goes to the Library. `components/GetTheApp.tsx` is the one "get the phone
+  app" piece: store links, QR code (Settings and onboarding) and the banner on
+  browsers narrower than 768px (sign-in, sign-up, and the Library for an
+  account without a push token).
 - **Password reset & deleting the account** (#19): `/forgot-password` sends
   `POST /auth/reset-password` with `app: 'web'`, so the email links to the web's
   `/reset-password` (also in `OPEN_PATHS`), which takes either link shape

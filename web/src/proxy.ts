@@ -4,7 +4,7 @@ import { supabaseAnonKey, supabaseUrl } from './lib/env';
 import { safeNextPath } from './lib/safeRedirect';
 
 /** Pages a signed-out visitor may see. Everything else needs a session. */
-const PUBLIC_PATHS = ['/sign-in', '/forgot-password'];
+const PUBLIC_PATHS = ['/sign-in', '/sign-up', '/forgot-password'];
 /**
  * Pages for everyone, signed in or not: no session check, no redirect. The
  * reset page must open from an email link whoever is signed in (#18, #19).

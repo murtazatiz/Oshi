@@ -152,3 +152,48 @@
   justify-content: center;
   text-decoration: none;
 }
+
+/* Sign-up (#24) */
+.inlineLink {
+  font-weight: 700;
+  color: var(--color-accent);
+  text-decoration: none;
+}
+
+.inlineLink:hover {
+  text-decoration: underline;
+}
+
+.inlineLink:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.footnote .inlineLink {
+  display: inline-block;
+  padding: 12px 4px;
+  margin: -12px -4px;
+}
+
+.legal {
+  font: var(--text-caption);
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+/* The phone app suggestion, on phone-sized browsers only */
+.banner {
+  margin-bottom: var(--space-lg);
+}
+
+/* Phones: a little more room for the fields (#24) */
+@media (max-width: 480px) {
+  .page {
+    padding: var(--space-md) var(--space-sm);
+  }
+
+  .card {
+    padding: var(--space-lg);
+  }
+}

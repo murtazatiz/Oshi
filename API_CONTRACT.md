@@ -22,7 +22,7 @@ Request:
 Response 201:
 { "user": { "id": "uuid", "email": "user@example.com", "display_name": "Murtaza Rasheed", "created_at": "2026-02-14T10:00:00Z" }, "session": { "access_token": "eyJ...", "refresh_token": "...", "expires_at": 1739534400 } }
 On signup: backend automatically creates all 11 default categories for the user and sets trial_started_at = NOW().
-Errors: 409 if email already registered (body code VALIDATION_ERROR, statusCode 409).
+Errors: 409 if email already registered (body code VALIDATION_ERROR, statusCode 409); 429 RATE_LIMITED after 5 sign-ups a minute from one IP address (PRD §9, added 2026-12-03). Both apps show "Too many attempts. Please wait a minute and try again." for it.
 Called by the phone app and, since 2026-12-02 (#24), the web app's /sign-up page, which hands the returned session to Supabase's cookie session and then sets the phone's default reminder (7 PM in the browser's time zone, every day) with PATCH /notifications/settings.
 POST /auth/signin
 Request: { email, password }

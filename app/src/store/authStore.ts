@@ -4,8 +4,9 @@ import type { Session, User } from '@supabase/supabase-js';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
+import axios from 'axios';
 import { supabase } from '../services/supabase';
-import { apiClient } from '../services/apiClient';
+import { apiClient, getApiError } from '../services/apiClient';
 import analytics from '../services/analytics';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -95,6 +96,25 @@ function extractErrorMessage(err: unknown): string {
     return String((err as Record<string, unknown>).message);
   }
   return 'An unexpected error occurred.';
+}
+
+/**
+ * What to tell someone whose email sign-up failed, in the web sign-up form's
+ * words. A failed POST /auth/signup used to show axios's own message
+ * ("Request failed with status code 429"). Errors that aren't from the API
+ * (e.g. handing the session to Supabase) keep their own message.
+ */
+function signUpErrorMessage(err: unknown): string {
+  if (!axios.isAxiosError(err)) return extractErrorMessage(err);
+  if (err.response === undefined) return "Couldn't reach Oshi. Check your connection and try again.";
+
+  const apiError = getApiError(err);
+  if (apiError?.code === 'RATE_LIMITED') return 'Too many attempts. Please wait a minute and try again.';
+  if (apiError?.statusCode === 409) return 'An account with this email already exists. Sign in instead.';
+  if (apiError?.code === 'VALIDATION_ERROR') return 'Check your name, email and password, then try again.';
+  // The account was made but no session came back (API contract §2).
+  if (apiError && /sign in/i.test(apiError.message)) return 'Your account is ready. Sign in to start.';
+  return 'Sign-up failed. Please try again.';
 }
 
 interface ProfileResult {
@@ -325,8 +345,11 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
         analytics.accountCreated('email');
       }
     } catch (err) {
-      set({ error: extractErrorMessage(err) });
-      throw err;
+      // Screens show this message (SignupScreen from the store, onboarding
+      // in an alert from the thrown error), so both carry the readable one.
+      const message = signUpErrorMessage(err);
+      set({ error: message });
+      throw new Error(message, { cause: err });
     } finally {
       set({ isLoading: false });
     }

@@ -569,7 +569,7 @@ Fully specified in Section 3.7.4. Summary: all data preserved, new saves blocked
 •	JWT tokens: stored in Expo SecureStore. Never AsyncStorage.
 •	OpenAI API key: backend only. Never shipped in client bundle.
 •	RevenueCat webhook: validate Authorization header against REVENUECAT_WEBHOOK_AUTH_HEADER env var.
-•	Rate limits: POST /saves → 60/minute/user. POST /auth/signin → 10/minute/IP. All others → 120/minute/user.
+•	Rate limits: POST /saves → 60/minute/user. POST /auth/signin → 10/minute/IP. POST /auth/signup → 5/minute/IP (each sign-up creates an account with 11 Categories, and the web app's sign-up page is public). All others → 120/minute/user. [Updated 2026-12-03 — sign-up limit added]
 •	Supabase RLS: fully specified in Section 5.4. Must be applied before any data is written.
 •	Privacy Policy: must explain URL content is sent to OpenAI for processing. Link visible in onboarding and Settings.
 •	GDPR: users can export data (Pro) and delete account (30-day soft delete). Data never sold.

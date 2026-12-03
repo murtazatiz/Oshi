@@ -20,6 +20,16 @@ Entry template:
 
 ---
 
+## 2026-12-03 — Sign-up rate limit (on `main`)
+
+### FIX-20261203-01 — Anyone could create accounts at 120 a minute, and the phone showed raw error text on a failed sign-up
+- **Area:** backend + app · **Severity:** correctness-hazard (security)
+- **Symptom:** `POST /auth/signup` had only the global limit (120/min). Since #24 the web app's `/sign-up` page is public, so a script could create many confirmed accounts quickly, each with a Supabase Auth user, a `users` row and 11 Categories. Separately, any failed sign-up on the phone (429, 409 "already exists", 422) showed axios's "Request failed with status code …".
+- **Root cause:** PRD §9 listed limits for `POST /saves` and `POST /auth/signin` only. The phone's `authStore.signUp` showed `err.message` instead of reading the API's error envelope.
+- **Fix:** `authSignupLimiter` (5/min/IP, `keyByIp`) in `middleware/rateLimiter.ts`, applied to `/signup` in `routes/auth.ts` the way `/signin` uses `authSigninLimiter`. The phone's `signUpErrorMessage` uses the web sign-up form's wording ("Too many attempts. Please wait a minute and try again.", and so on). PRD §9, API contract §2 and APP_BEHAVIOUR §6 updated with the owner's OK.
+- **Verified by:** gate (TC-GATE-01). Against a running backend: TC-SEC-07.
+- **Commit:** see git log · **Related:** PRD §9, #24, TC-SEC-07
+
 ## 2026-12-02 — Web app planning follow-ups (on `main`)
 
 ### FIX-20261202-01 — The server never knew anyone's time zone, so the Morning Digest came at 08:00 UTC

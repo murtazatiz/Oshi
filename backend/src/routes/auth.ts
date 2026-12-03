@@ -11,7 +11,7 @@ import { Router, type Request, type Response, type NextFunction } from 'express'
 import { z } from 'zod';
 
 import { supabaseAdmin, requireAuth } from '../middleware/auth';
-import { authSigninLimiter } from '../middleware/rateLimiter';
+import { authSigninLimiter, authSignupLimiter } from '../middleware/rateLimiter';
 import { AppError, Errors } from '../middleware/errorHandler';
 import { prisma } from '../lib/prisma';
 import { provisionUser } from '../services/userProvisioning';
@@ -102,10 +102,13 @@ function formatSession(session: {
 // 3. Seed 11 default categories
 // 4. Return user + session
 //
-// API Contract §2: 201 on success, 409 if email already registered.
+// Rate-limited: 5 req/min/IP (authSignupLimiter — PRD §9)
+// API Contract §2: 201 on success, 409 if email already registered,
+// 429 RATE_LIMITED past the limit.
 // ─────────────────────────────────────────────────────────────────────────────
 router.post(
   '/signup',
+  authSignupLimiter,
   async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const parsed = SignupSchema.safeParse(req.body);
     if (!parsed.success) {

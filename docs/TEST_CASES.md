@@ -3,7 +3,7 @@
 > The regression catalogue. **Before merging any feature, run the sections it touches; before any release, run every P0.**
 > When you add a feature, add its cases here in the same PR — a feature without cases is untested by definition.
 >
-> **Doc version:** 1.0 · **Created:** 2026-09-18 17:33 UTC · **Last updated:** 2026-12-02 (sign-up and onboarding on the web, #24) · **App/Backend:** 1.0.0
+> **Doc version:** 1.0 · **Created:** 2026-09-18 17:33 UTC · **Last updated:** 2026-12-03 (sign-up rate limit) · **App/Backend:** 1.0.0
 
 ## How to run
 
@@ -184,6 +184,7 @@ Status legend for cases themselves: *Active* unless marked **Retired** (IDs are 
 | TC-SEC-04 | P1 | api | Rate limiting | Hammer `POST /saves` >60/min | 429 from `savesLimiter`; global limiter guards the rest |
 | TC-SEC-05 | P0 | app | Secret hygiene | Grep the app bundle/env usage | Only `EXPO_PUBLIC_*` + anon key on the client; service-role key server-side only; JWT in SecureStore, never AsyncStorage |
 | TC-SEC-06 | P0 | api | Web origins (CORS) | Backend with `WEB_APP_ORIGINS=https://oshi-web.vercel.app`: `curl -si -X OPTIONS $API/saves -H 'Origin: https://oshi-web.vercel.app' -H 'Access-Control-Request-Method: GET'`, then the same with `Origin: https://oshi-web.vercel.app.evil.com` and `Origin: https://other.example` | First returns `Access-Control-Allow-Origin: https://oshi-web.vercel.app`; the look-alike and the unknown origin get no allow header (refused). Unset `WEB_APP_ORIGINS` → the web origin is refused too; the phone (no Origin header) is unaffected |
+| TC-SEC-07 | P1 | api | Sign-up rate limit | From one address, send 6 sign-ups inside a minute with an empty body so no accounts are made: `for i in 1 2 3 4 5 6; do curl -s -o /dev/null -w '%{http_code}\n' -X POST $API/auth/signup -H 'Content-Type: application/json' -d '{}'; done`. Then `POST /auth/signin` once. Wait 60 s and send one more empty sign-up. Then hit the limit for real on the web app's `/sign-up` page and in the phone's onboarding (Create account) | First 5 → `422 VALIDATION_ERROR`; 6th → `429` with `code: "RATE_LIMITED"` and `RateLimit-*` headers (`authSignupLimiter`, 5/min/IP, PRD §9). Sign-in still answers normally (its own 10/min counter). After 60 s, sign-up answers `422` again. Web and phone both say "Too many attempts. Please wait a minute and try again.", never "Request failed with status code 429"; no account is created by the refused attempt |
 
 ## 14 · Deep links
 
@@ -310,7 +311,7 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 | Notifications 10 | 10 | J4 |
 | Subscription 11 | 10 | J9 |
 | Engagement 12 | 4 | J11 |
-| Security 13 | 6 | — |
+| Security 13 | 7 | — |
 | Deep links 14 | 1 | J4, J12 |
 | Appearance 15 | 2 | all |
 | Data retention 16 | 2 | J12 |
@@ -318,7 +319,7 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 | Web app 18 | 53 | — |
 | Sync 19 | 9 | — |
 
-**Total: 162 cases (P0: 60 · P1: 91 · P2: 11 — plus the P0 gate, so 61 P0 rows in all).**
+**Total: 163 cases (P0: 60 · P1: 92 · P2: 11 — plus the P0 gate, so 61 P0 rows in all).**
 
 > Paywall wiring landed 2026-11-23 (FIX-20261123-01); TC-SUB-01 is no longer known-blocked.
 >
@@ -330,6 +331,7 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 |-------------|------------|--------|
 | 1.0 | 2026-09-18 17:33 | Initial catalogue: 64 cases across 15 areas. |
 | 1.1 | 2026-09-18 18:30 | +4 regression cases for the wave-2 fixes (AUTH-07, LIB-09, SORT-05, CAT-05); AUTH-01/03, ACT-03, NOTIF-03 sharpened; paywall known-blocked note. |
+| 2.9 | 2026-12-03 | SEC-07: the sign-up rate limit (5 a minute from one address) and the message both apps show for it. |
 | 2.8 | 2026-12-02 | WEB-50…53: web sign-up through onboarding to the phone, who sees onboarding, sign-up checks, the phone app banner (#24); AUTH-11 can start from the web sign-up. |
 | 2.7 | 2026-12-02 | WEB-46…49: one Streak across both apps, the milestone celebration, the Streak staying current and in Settings, the header on small screens (#23); ENG-02 checks `streak_new_day`. |
 | 2.6 | 2026-12-02 | WEB-41…45: bulk actions with undo, ticking and Select all, keyboard shortcuts, and the `POST /saves/bulk` rules (#22). |

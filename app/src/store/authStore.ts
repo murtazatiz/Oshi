@@ -59,6 +59,11 @@ interface AuthState {
   sessionExpiredMessage: string | null;
 }
 
+interface SignOutOptions {
+  /** True only after deleting the account: also signs out the web app and any other phone. */
+  everywhere: boolean;
+}
+
 interface AuthActions {
   /** Called once on app open — PRD §3.5.3 */
   initialise: () => Promise<void>;
@@ -68,7 +73,12 @@ interface AuthActions {
   signInWithApple: () => Promise<void>;
   /** Google Sign In via Supabase OAuth — PRD §3.5.1 */
   signInWithGoogle: () => Promise<SocialSignInResult | null>;
-  signOut: () => Promise<void>;
+  /**
+   * Sign out. `everywhere: false` (Sign out) ends only this phone's session,
+   * so the web app stays signed in. `everywhere: true` ends every session for
+   * the account and is only for deleting it.
+   */
+  signOut: (options: SignOutOptions) => Promise<void>;
   /** Undo a pending account deletion (POST /users/me/restore). Throws on failure. */
   restoreAccount: () => Promise<void>;
   /** Keep the account deleted: dismiss the restore prompt and sign out. */
@@ -509,11 +519,13 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
     }
   },
 
-  async signOut(): Promise<void> {
+  async signOut({ everywhere }): Promise<void> {
     set({ isLoading: true });
     analytics.accountSignedOut();
     try {
-      await supabase.auth.signOut();
+      // Supabase's own default is 'global' (every device), which would also
+      // sign the person out of the web app. Only account deletion wants that.
+      await supabase.auth.signOut({ scope: everywhere ? 'global' : 'local' });
     } finally {
       set({ user: null, session: null, isLoading: false, error: null, pendingAccountRestore: null, needsPhoneSetup: false });
     }
@@ -526,7 +538,9 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
 
   async declineAccountRestore(): Promise<void> {
     set({ pendingAccountRestore: null });
-    await get().signOut();
+    // This phone only, like the web's "Keep it deleted": asking for the
+    // deletion already signed out every device.
+    await get().signOut({ everywhere: false });
   },
 
   finishPhoneSetup(): void {

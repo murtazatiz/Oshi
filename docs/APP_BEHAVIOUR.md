@@ -55,7 +55,7 @@ sequenceDiagram
 ```
 
 Rules encoded there:
-- **Free tier limit**: 20 saves/calendar month, checked against `items_saved_this_month`, incremented **atomically with row creation** in one `$transaction`. Pro/trial bypass. Limit reached → `SAVE_LIMIT_REACHED` error → app shows paywall.
+- **Free tier limit**: 20 saves/calendar month on `items_saved_this_month`. The check and the +1 are **one `UPDATE`** (adds 1 only while Pro/Trial or under 20), in the same `$transaction` as the row insert, so saves sent at the same moment (phone + web) can't go past 20 (FIX-20261203-01). Pro/trial bypass. Limit reached → `SAVE_LIMIT_REACHED` error → app shows paywall.
 - **Duplicate URL** (same user, not deleted): returns `200` with the existing save + `duplicate: true` — clients count it as "skipped", never an error.
 - **Platform** is detected immediately from the hostname (single module `services/platform.ts`; unparseable → `other`) so the card renders a platform badge before AI finishes; the worker re-detects authoritatively during metadata fetch.
 - New saves default to the user's **"Other"** category until AI assigns one.
@@ -215,7 +215,7 @@ Subscribed while HomeScreen is mounted and a user session exists; idempotent res
 - Rate limits (PRD §9): global limiter (120/min/user) + tighter per-route ones: 60/min/user on `POST /saves`, 10/min/IP on `POST /auth/signin` and 5/min/IP on `POST /auth/signup` (`authSignupLimiter`, added 2026-12-03: every sign-up creates an account and 11 Categories, and the web's `/sign-up` is public). Past a limit the server answers `429 RATE_LIMITED`; the phone and web sign-up forms both say "Too many attempts. Please wait a minute and try again." RevenueCat webhook authenticates via the `REVENUECAT_WEBHOOK_AUTH_HEADER` shared secret.
 - RLS is enabled on every Supabase table.
 - Every sign-in path (email, Apple, Google OAuth, session restore) loads the profile through one `authStore.fetchProfile()`. Token refreshes keep the loaded profile for the same account; they used to reset the plan to `'trial'` (FIX-20261124-03).
-- **Signing out:** the web's **Sign out**, and its sign-out after a failed token refresh, end only that browser's session (Supabase `signOut({ scope: 'local' })`), so the phone stays signed in. Deleting the account signs out every device (`scope: 'global'`). The phone's sign-out still uses Supabase's default, `global`, which also signs the web app out.
+- **Signing out:** in both apps, **Sign out**, the sign-out after a failed token refresh, and **Keep it deleted and sign out** end only that device's session (Supabase `signOut({ scope: 'local' })`), so the other app stays signed in. Deleting the account, from either app, signs out every device (`scope: 'global'`), the other app included. Both apps take the choice explicitly: the phone's `authStore.signOut({ everywhere })` and the web's `signOutOfWeb({ everywhere })`; Supabase's own default, `global`, is never relied on. (Until 2026-12-03 the phone's sign-out used that default and also signed the web app out.)
 - **Account restore (PRD §3.7.5):** if the signed-in account is pending deletion (`/users/me` → `account_deleted_at`), a root-level prompt offers "Restore my account" (`POST /users/me/restore`) or "Keep it deleted and sign out". After 30 days the purge removes the account.
 
 ## 7. Navigation gate & deep links
@@ -284,3 +284,4 @@ Root gate: `Main` renders only when `session !== null` **AND** `onboardingStore.
 | 2.4 | 2026-12-02 | Many Saves at once and keyboard shortcuts on the web (§3.10, #22). |
 | 2.5 | 2026-12-02 | The Streak on the web, `streak_new_day`, compact header on small screens (§3.11, §4, §9, #23). |
 | 2.6 | 2026-12-02 | Signing up and onboarding on the web, and the phone app banner (§3.12, #24). |
+| 2.7 | 2026-12-03 | The phone's sign-out ends only its own session; deleting the account still signs out every device (§6). |

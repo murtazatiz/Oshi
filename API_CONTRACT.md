@@ -38,7 +38,7 @@ POST /auth/update-password
 Request: { token, new_password }   — token from the ?token= reset link (phone: oshi://auth/reset?token=, web: /reset-password?token=).
 Response 200: { message: 'Password updated successfully. Please sign in with your new password.' }
 Errors: 400 VALIDATION_ERROR when the token is invalid, used or expired (its message mentions the link); 422 VALIDATION_ERROR when new_password breaks the rules (at least 8 characters, with a number).
-Signing out (added 2026-12-02, #19): the apps sign out through Supabase Auth, not this API. The web app ends only its own session (signOut scope 'local'); deleting the account ends every session (scope 'global'). The phone app uses Supabase's default, 'global'.
+Signing out (added 2026-12-02, #19; updated 2026-12-03): the apps sign out through Supabase Auth, not this API. Both the phone app and the web app end only their own session (signOut scope 'local'), so signing out of one leaves the other signed in; that includes the sign-out after a failed token refresh and "Keep it deleted and sign out". Deleting the account (DELETE /users/me), from either app, then ends every session (scope 'global'), so both apps are signed out. Neither app relies on Supabase's default scope, which is 'global'.
 (Added 2026-09-18: this endpoint existed in the flow but was undocumented; the backend previously served the email step at /auth/forgot-password and the token step at /auth/reset-password, contradicting this contract — both now conform.)
 3. Saves Endpoints
 POST /saves

@@ -21,7 +21,7 @@ export interface AuthUser {
   /** The server's last-known Streak (decayed); subscriptionStore holds the live value */
   streakCount: number;
   itemsSavedThisMonth: number;
-  /** users.timezone; the app keeps it in step with the device (App.tsx) */
+  /** users.timezone; the app keeps it in step with the device (services/presence.ts) */
   timezone?: string;
   /** Whether any phone ever registered a push token for this account (#12) */
   hasPushToken?: boolean;

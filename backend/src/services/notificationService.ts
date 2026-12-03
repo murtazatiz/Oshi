@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { prisma } from '../lib/prisma';
 import { trackServerEvent } from './analytics';
+import { localDate } from './streakService';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Expo Push API — PRD §5.1 ("Push Notifications: Expo Push Notifications")
@@ -19,8 +20,26 @@ const EXPO_PUSH_ENDPOINT = 'https://exp.host/--/api/v2/push/send';
 // formula, and the top-unread-category query.
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Day names as stored in users.reminder_days, indexed by Date#getUTCDay(). */
-export const UTC_DAY_NAMES = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
+/** Day names as stored in users.reminder_days, Sunday first (the order Date#getUTCDay() counts in). */
+const DAY_NAMES = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
+
+/** The reminder_days name of the day it is at `at` in an IANA time zone (UTC for an unknown zone). */
+export function localDayName(timeZone: string, at: Date): string {
+  const weekday = new Date(`${localDate(timeZone, at)}T00:00:00Z`).getUTCDay();
+  return DAY_NAMES[weekday] as string;
+}
+
+/**
+ * Whether `at` falls on one of the person's reminder days, judged in their own
+ * time zone (users.timezone). Both apps store reminder_time in UTC but send the
+ * days as the person chose them, in local time, so the UTC day is wrong
+ * whenever local midnight falls between the two: in India a Monday 01:00
+ * reminder runs at 19:30 UTC on Sunday, and must count as Monday.
+ */
+export function isReminderDay(reminderDays: unknown, timeZone: string, at: Date): boolean {
+  if (!Array.isArray(reminderDays)) return false;
+  return (reminderDays as unknown[]).includes(localDayName(timeZone, at));
+}
 
 /** category_slug per PRD §4: lowercase, hyphens replacing spaces. */
 export function slugifyCategoryName(name: string): string {

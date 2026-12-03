@@ -20,6 +20,26 @@ Entry template:
 
 ---
 
+## 2026-12-03 — Daily reminder fixes (on `main`)
+
+### FIX-20261203-04 — The phone never reported "opened Oshi", so phone use didn't skip a reminder
+- **Area:** app · **Severity:** bug (PRD §3.4.2 drift)
+- **Symptom:** Someone reading in the phone app still got the daily reminder an hour later. The 2-hour skip only worked after web use.
+- **Root cause:** `PATCH /users/me` accepted `last_opened_at` and the cron honoured it, but nothing in `app/src` sent it. Only the web app did (`web/src/lib/presence.ts`, #18).
+- **Fix:** `app/src/services/presence.ts`, started by `AuthInitialiser` (`App.tsx`) while signed in, sends `PATCH /users/me { last_opened_at, timezone }` at sign-in or launch, on every return to the foreground and when the connection comes back after a failed report, at most once every 5 minutes, never from the background, with no error UI. A refused zone is dropped and the time still goes. It replaces the launch-only time zone sync in `App.tsx`, so `users.timezone` now also follows the phone after travel without a relaunch.
+- **Verified by:** app `npx tsc --noEmit`; 12 checks of `presence.ts` with fake AppState, NetInfo and API (scratch harness): launch report, 5-minute throttle, offline retry on reconnect, no report from the background, refused zone, stop on sign-out, fresh start for the next account. On-device: TC-NOTIF-11.
+- **Commit:** see git log · **Related:** PRD §3.4.2, TC-NOTIF-11, TC-WEB-32
+
+### FIX-20261203-03 — Reminder days were checked against the UTC day, not the person's day
+- **Area:** backend · **Severity:** bug
+- **Symptom:** A reminder set near local midnight came on the wrong day, or never. In India (UTC+5:30) a Monday-only 01:00 reminder came at 01:00 on Tuesday instead. If Sunday wasn't chosen, the Monday one never came. Evening reminders west of UTC had the same problem.
+- **Root cause:** Both apps convert the reminder time to UTC (`utils/reminderTime.ts`) but send the days as chosen locally. The cron (`cron/scheduler.ts`, daily and per-category queries) and `isReminderWithinWindow` (`routes/notifications.ts`, the in-app toast check) compared those local days with `UTC_DAY_NAMES[now.getUTCDay()]`.
+- **Fix:** Fixed on the server, so both apps are right with no change to stored days: `isReminderDay` / `localDayName` in `services/notificationService.ts` find the day in `users.timezone` (UTC for an unknown zone, as for the Streak). The cron reads users by UTC hour:minute only, then keeps those whose local day is a reminder day. This applies to the daily and per-category reminders. The in-app check judges the day at the minute the reminder ran. `UTC_DAY_NAMES` is now `DAY_NAMES`. The Morning Digest already used the person's zone and doesn't use reminder days, so it needed no change.
+- **Verified by:** backend `npm run lint`; the cron's own SQL run through Prisma against Postgres 16 with sample users (an India Monday-only reminder is due at Sunday 19:30 UTC and an India Sunday-only one isn't; a `UTC` account behaves as before), plus 10 checks of the day helpers covering India, Los Angeles, the UTC default and an invalid zone. On-device: TC-NOTIF-12, TC-NOTIF-13.
+- **Commit:** see git log · **Related:** PRD §3.4.1, TC-NOTIF-12, TC-NOTIF-13
+
+---
+
 ## 2026-12-03 — Free-plan save limit and sign-up rate limit (on `main`)
 
 ### FIX-20261203-02 — Anyone could create accounts at 120 a minute, and the phone showed raw error text on a failed sign-up

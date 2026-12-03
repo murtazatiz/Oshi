@@ -4,8 +4,8 @@ import { requireAuth } from '../middleware/auth';
 import { Errors } from '../middleware/errorHandler';
 import { prisma } from '../lib/prisma';
 import {
-  UTC_DAY_NAMES,
   getTopUnreadCategory,
+  isReminderDay,
   slugifyCategoryName,
 } from '../services/notificationService';
 import { hasProAccess, PLAN_ACCESS_SELECT } from '../services/planAccess';
@@ -16,11 +16,15 @@ import { hasProAccess, PLAN_ACCESS_SELECT } from '../services/planAccess';
 
 /**
  * Returns true if the user's reminder_time is within the last `windowMinutes`
- * of the current UTC clock, and today is in reminder_days.
+ * of the current UTC clock, and the reminder ran on one of their reminder
+ * days: their local day in `timeZone` at the minute it ran, the same rule as
+ * the cron (isReminderDay), so a reminder just before local midnight still
+ * counts a minute after it.
  */
 function isReminderWithinWindow(
   reminderTime: string,
   reminderDays: unknown,
+  timeZone: string,
   windowMinutes: number,
 ): boolean {
   // Parse "HH:MM:SS±HH" → extract hours and minutes (UTC)
@@ -30,20 +34,16 @@ function isReminderWithinWindow(
   const reminderHour = parseInt(timeMatch[1]!, 10);
   const reminderMinute = parseInt(timeMatch[2]!, 10);
 
-  // Day-of-week guard
-  const now = new Date();
-  const currentDayName = UTC_DAY_NAMES[now.getUTCDay()] as string;
-  const days = Array.isArray(reminderDays)
-    ? (reminderDays as unknown[]).filter((d) => typeof d === 'string')
-    : [];
-  if (!days.includes(currentDayName)) return false;
-
   // Wrap-safe minute difference (handles midnight crossing)
+  const now = new Date();
   const nowUtcMinutes = now.getUTCHours() * 60 + now.getUTCMinutes();
   const reminderUtcMinutes = reminderHour * 60 + reminderMinute;
   const diff = (nowUtcMinutes - reminderUtcMinutes + 24 * 60) % (24 * 60);
+  if (diff > windowMinutes) return false;
 
-  return diff <= windowMinutes;
+  // Day-of-week guard, at the minute the reminder ran
+  const ranAt = new Date(now.getTime() - diff * 60 * 1000);
+  return isReminderDay(reminderDays, timeZone, ranAt);
 }
 
 const router = Router();
@@ -123,7 +123,8 @@ router.post(
 // Both fields are optional — send only what has changed.
 //
 // reminder_time: TIMETZ stored as string e.g. "19:00:00+00" (UTC).
-// reminder_days: JSONB array e.g. ["mon","tue","wed","thu","fri","sat","sun"].
+// reminder_days: JSONB array e.g. ["mon","tue","wed","thu","fri","sat","sun"],
+//   the person's local days: reminders check them in users.timezone.
 // ─────────────────────────────────────────────────────────────────────────────
 router.patch(
   '/settings',
@@ -275,6 +276,7 @@ router.get(
         select: {
           reminderTime: true,
           reminderDays: true,
+          timezone: true,
         },
       });
 
@@ -284,7 +286,7 @@ router.get(
       }
 
       // Check whether the reminder window is active right now
-      if (!isReminderWithinWindow(user.reminderTime, user.reminderDays, 5)) {
+      if (!isReminderWithinWindow(user.reminderTime, user.reminderDays, user.timezone, 5)) {
         res.json({ showInAppToast: false });
         return;
       }

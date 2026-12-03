@@ -3,7 +3,7 @@
 > The regression catalogue. **Before merging any feature, run the sections it touches; before any release, run every P0.**
 > When you add a feature, add its cases here in the same PR — a feature without cases is untested by definition.
 >
-> **Doc version:** 1.0 · **Created:** 2026-09-18 17:33 UTC · **Last updated:** 2026-12-03 (cancelled Pro keeps Pro until it ends) · **App/Backend:** 1.0.0
+> **Doc version:** 1.0 · **Created:** 2026-09-18 17:33 UTC · **Last updated:** 2026-12-03 (cancelled Pro keeps Pro until it ends; before that reminder days in the person's time zone, the phone reports "opened Oshi", and the sign-up rate limit) · **App/Backend:** 1.0.0
 
 ## How to run
 
@@ -141,7 +141,7 @@ Status legend for cases themselves: *Active* unless marked **Retired** (IDs are 
 | ID | P | Type | Case | Steps | Expected |
 |----|---|------|------|-------|----------|
 | TC-NOTIF-01 | P0 | e2e | Reminder fires on schedule | Set `reminder_time` to 2 minutes from now (UTC-aware), have ≥1 unread, don't open the app | Push arrives that minute, personalised with the biggest unread category |
-| TC-NOTIF-02 | P1 | e2e | Skip rules | (a) zero unread; (b) app opened <2h before reminder time | No push in either case |
+| TC-NOTIF-02 | P1 | e2e | Skip rules | (a) zero unread; (b) Oshi opened (phone or web) <2h before reminder time | No push in either case |
 | TC-NOTIF-03 | P0 | e2e | Notification deep link selects the tab | Tap the reminder push (e.g. `oshi://library/business`) | App opens the Library **with the Business tab selected** (slug matched against category names; `GET /categories` payloads now carry `slug`); open logged via `/notifications/log-open`. **Regression guard for FIX-20260918-17** (the slug used to be dropped) |
 | TC-NOTIF-04 | P2 | e2e | Monthly reset | On the 1st (UTC) or by manually running the cron | Every user's `items_saved_this_month` = 0; free users can save again |
 | TC-NOTIF-05 | P1 | e2e | Morning Digest delivery | Pro user, digest on, push token set, `timezone` = e.g. `Asia/Kolkata`; save 3 items one day; wait for 08:00 local the next day. Repeat with a user who saved nothing yesterday | First user gets *"Your morning digest ☀️ — Yesterday you saved 3 items — including \"…\""* at 08:00 **local** (02:30 UTC for Kolkata), deep-linking to the Library, and a `notification_logs` row with type `morning_digest`. Second user gets nothing. A user downgraded to free gets nothing. **Requires the 2026-11-23 manual migration** |
@@ -150,6 +150,9 @@ Status legend for cases themselves: *Active* unless marked **Retired** (IDs are 
 | TC-NOTIF-09 | P1 | e2e | Per-category reminder (Pro) | As Pro: Settings → edit a category with unread saves → Own reminder time 2 min from now → save. Also set the daily reminder for the same minute. As free: try the switch; via API `PATCH /categories/:id {"reminder_override_time":"19:00:00+00"}` | At that minute, one push about that category plus a daily reminder featuring a **different** category (or none). The row shows ⏰ and the time. Free: the switch opens the paywall and the API returns 403. A downgraded user's leftover override sends nothing |
 | TC-NOTIF-10 | P0 | app | Onboarding reminder respects timezone | On a device set to a non-UTC zone (e.g. Asia/Kolkata), pick 7:00 PM in onboarding; check `GET /users/me` and Settings; wait for the reminder. Repeat with Skip | `reminder_time` is the UTC equivalent (13:30:00+00 for Kolkata). Settings shows 7:00 PM, and the push arrives at 7 PM local. Skip stores 7 PM local, not 7 PM UTC. **Regression guard for FIX-20261124-06** |
 | TC-NOTIF-07 | P1 | app | Reminders screen | Open `oshi://settings/reminders` | A real "Daily Reminder" screen with a back button (no placeholder), showing the same values as Settings → Daily Reminder; a change saved on either is reflected on the other after reopening |
+| TC-NOTIF-11 | P0 | e2e | Opening the phone app skips a reminder due soon | Set the daily reminder 30 minutes ahead, with Saves unread, and keep the web app closed. Open the phone app; send it to the background and reopen it within 5 minutes; wait past the reminder time. Next day, leave Oshi unused for 3 hours before it. Then open the app in airplane mode and switch the connection back on | Opening sends `PATCH /users/me` with `last_opened_at` (now) and the device's `timezone`; reopening within 5 minutes sends nothing more. No push arrives that day. With Oshi unused for 2+ hours, the push arrives. Offline: no error shows, and the report goes once the connection is back. **Regression guard for FIX-20261203-04** (the phone never sent it) |
+| TC-NOTIF-12 | P0 | e2e | Reminder days are the person's local days | Phone set to India (Asia/Kolkata). Daily reminder 01:00, Monday only, Saves unread, Oshi unused (`GET /users/me`: `reminder_time` `19:30:00+00`, `reminder_days` `["mon"]`, `timezone` `Asia/Kolkata`). Watch Sunday 19:30 UTC (Mon 01:00 local) and Monday 19:30 UTC (Tue 01:00 local). Then choose Sunday only. Repeat on a phone set to Los Angeles: 21:00, Monday only (`05:00:00+00`). As Pro, give a Category its own time 01:15 with the India settings | India: the push arrives at 01:00 on Monday local time only, not on Tuesday; with Sunday only, nothing arrives at Monday 01:00. Los Angeles: it arrives at 21:00 on Monday local time (05:00 UTC Tuesday). The Category's push follows the same days (01:15 Monday local only). An account still on `timezone` `UTC` behaves as before. **Regression guard for FIX-20261203-03** (the server checked the UTC day) |
+| TC-NOTIF-13 | P1 | api | The in-app reminder check uses the local day | Account with `timezone` `Asia/Kolkata` and ≥1 unread Save, between 18:35 and 23:55 UTC (when India is already on the next day). `PATCH /notifications/settings` with `reminder_time` = 2 minutes ago in UTC and `reminder_days` = [today's day in India]; `GET /notifications/pending`. Repeat with `reminder_days` = [today's day in UTC] | First: `showInAppToast: true` with the top Category. Second: `showInAppToast: false`, because the reminder ran on a different day in India |
 
 ## 11 · Subscription & paywall
 
@@ -310,7 +313,7 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 | Categories 7 | 9 | J8 |
 | Import 8 | 3 | J7 |
 | Offline 9 | 4 | J3 |
-| Notifications 10 | 10 | J4 |
+| Notifications 10 | 13 | J4 |
 | Subscription 11 | 11 | J9 |
 | Engagement 12 | 4 | J11 |
 | Security 13 | 7 | — |
@@ -321,7 +324,7 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 | Web app 18 | 53 | — |
 | Sync 19 | 9 | — |
 
-**Total: 165 cases (P0: 61 · P1: 93 · P2: 11 — plus the P0 gate, so 62 P0 rows in all).**
+**Total: 168 cases (P0: 63 · P1: 94 · P2: 11 — plus the P0 gate, so 64 P0 rows in all).**
 
 > Paywall wiring landed 2026-11-23 (FIX-20261123-01); TC-SUB-01 is no longer known-blocked.
 >
@@ -333,7 +336,8 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 |-------------|------------|--------|
 | 1.0 | 2026-09-18 17:33 | Initial catalogue: 64 cases across 15 areas. |
 | 1.1 | 2026-09-18 18:30 | +4 regression cases for the wave-2 fixes (AUTH-07, LIB-09, SORT-05, CAT-05); AUTH-01/03, ACT-03, NOTIF-03 sharpened; paywall known-blocked note. |
-| 3.2 | 2026-12-03 | +SUB-11: a cancelled Pro keeps Pro on the server, phone and web until `subscription_expires_at`, then gets the Free plan even before EXPIRATION arrives; SUB-04 reworded to match. |
+| 3.3 | 2026-12-03 | +SUB-11: a cancelled Pro keeps Pro on the server, phone and web until `subscription_expires_at`, then gets the Free plan even before EXPIRATION arrives; SUB-04 reworded to match. |
+| 3.2 | 2026-12-03 | NOTIF-11…13: the phone reporting "opened Oshi" on foreground (FIX-20261203-04), reminder days judged in the person's time zone for daily and Category reminders and the in-app check (FIX-20261203-03); NOTIF-02 covers both apps. |
 | 3.1 | 2026-12-03 | +SEC-07: the sign-up rate limit (5 a minute from one address) and the message both apps show for it (FIX-20261203-02). |
 | 3.0 | 2026-12-03 | +SAVE-08: 20 simultaneous saves for a Free account at 15 create exactly 5 (FIX-20261203-01). |
 | 2.9 | 2026-12-03 | The phone's sign-out now ends only its own session: AUTH-04 and WEB-40 check that the web app stays signed in; AUTH-06 checks that deleting the account from the phone signs the web app out. |

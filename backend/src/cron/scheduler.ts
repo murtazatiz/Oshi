@@ -4,7 +4,7 @@ import {
   sendDailyReminder,
   sendMorningDigest,
   getTopUnreadCategory,
-  UTC_DAY_NAMES,
+  isReminderDay,
   type ReminderScope,
 } from '../services/notificationService';
 import { Sentry } from '../services/sentry';
@@ -25,16 +25,18 @@ let nightlyPurgeTask: cron.ScheduledTask | null = null;
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * Fetches users whose reminder_time matches the current UTC hour:minute
- * AND whose reminder_days JSONB array includes today's day name.
+ * Fetches users whose reminder_time matches the UTC hour:minute of `now`
+ * AND for whom `now` is one of their reminder days.
+ *
+ * reminder_time is stored in UTC but reminder_days are the person's local
+ * days, so the day is checked per person in users.timezone (isReminderDay),
+ * not in SQL against the UTC day. The time match keeps the rows read small.
  *
  * Uses $queryRawUnsafe because Prisma's type-safe query builder does not
- * support SPLIT_PART on a TEXT column or the JSONB @> operator.
+ * support SPLIT_PART on a TEXT column.
  */
 async function getUsersToRemind(
-  currentHour: number,
-  currentMinute: number,
-  currentDay: string,
+  now: Date,
 ): Promise<
   Array<{
     id: string;
@@ -44,55 +46,67 @@ async function getUsersToRemind(
     subscription_expires_at: Date | null;
   }>
 > {
+  const currentHour = now.getUTCHours();
+  const currentMinute = now.getUTCMinutes();
   console.info(
     '[reminder-cron] getUsersToRemind called',
-    JSON.stringify({ currentHour, currentMinute, currentDay }),
+    JSON.stringify({ currentHour, currentMinute }),
   );
 
-  const users = await prisma.$queryRawUnsafe<
+  const atThisTime = await prisma.$queryRawUnsafe<
     Array<{
       id: string;
       notification_token: string;
       last_opened_at: Date | null;
       subscription_status: string;
       subscription_expires_at: Date | null;
+      timezone: string;
+      reminder_days: unknown;
     }>
   >(
     `
-    SELECT id, notification_token, last_opened_at, subscription_status, subscription_expires_at
+    SELECT id, notification_token, last_opened_at, subscription_status, subscription_expires_at,
+           timezone, reminder_days
     FROM   users
     WHERE  notification_permission = 'granted'
       AND  notification_token IS NOT NULL
       AND  deleted_at IS NULL
       AND  SPLIT_PART(reminder_time, ':', 1)::int = $1
       AND  SPLIT_PART(reminder_time, ':', 2)::int = $2
-      AND  reminder_days @> $3::jsonb
     `,
     currentHour,
     currentMinute,
-    JSON.stringify([currentDay]),
   );
+
+  const users = atThisTime
+    .filter((u) => isReminderDay(u.reminder_days, u.timezone, now))
+    .map(({ id, notification_token, last_opened_at, subscription_status, subscription_expires_at }) => ({
+      id,
+      notification_token,
+      last_opened_at,
+      subscription_status,
+      subscription_expires_at,
+    }));
 
   console.info(
     '[reminder-cron] getUsersToRemind result count:',
-    Array.isArray(users) ? users.length : 'non-array result',
+    users.length,
+    `(${atThisTime.length} at this time, before checking their local day)`,
   );
 
   return users;
 }
 
 /**
- * Pro per-category reminders (PRD §3.7.2) due this minute: categories whose
+ * Pro per-category reminders (PRD §3.7.2) due at `now`: categories whose
  * reminder_override_time matches, for users with Pro access (hasProAccess:
  * Pro, Trial, or cancelled but still inside the paid period) with
- * notifications on, on one of their reminder days. Overrides left behind by a
- * downgrade are ignored (the plan filter), not deleted, so they return on
- * re-upgrade.
+ * notifications on, on one of their reminder days (their local day, as for
+ * the daily reminder). Overrides left behind by a downgrade are ignored (the
+ * plan filter), not deleted, so they return on re-upgrade.
  */
 async function getCategoryRemindersDue(
-  currentHour: number,
-  currentMinute: number,
-  currentDay: string,
+  now: Date,
 ): Promise<
   Array<{
     category_id: string;
@@ -101,9 +115,19 @@ async function getCategoryRemindersDue(
     last_opened_at: Date | null;
   }>
 > {
-  return prisma.$queryRawUnsafe(
+  const atThisTime = await prisma.$queryRawUnsafe<
+    Array<{
+      category_id: string;
+      user_id: string;
+      notification_token: string;
+      last_opened_at: Date | null;
+      timezone: string;
+      reminder_days: unknown;
+    }>
+  >(
     `
-    SELECT c.id AS category_id, u.id AS user_id, u.notification_token, u.last_opened_at
+    SELECT c.id AS category_id, u.id AS user_id, u.notification_token, u.last_opened_at,
+           u.timezone, u.reminder_days
     FROM   categories c
     JOIN   users u ON u.id = c.user_id
     WHERE  c.reminder_override_time IS NOT NULL
@@ -113,12 +137,19 @@ async function getCategoryRemindersDue(
       AND  u.notification_permission = 'granted'
       AND  u.notification_token IS NOT NULL
       AND  u.deleted_at IS NULL
-      AND  u.reminder_days @> $3::jsonb
     `,
-    currentHour,
-    currentMinute,
-    JSON.stringify([currentDay]),
+    now.getUTCHours(),
+    now.getUTCMinutes(),
   );
+
+  return atThisTime
+    .filter((c) => isReminderDay(c.reminder_days, c.timezone, now))
+    .map(({ category_id, user_id, notification_token, last_opened_at }) => ({
+      category_id,
+      user_id,
+      notification_token,
+      last_opened_at,
+    }));
 }
 
 /**
@@ -192,8 +223,10 @@ async function processUserReminder(
 //              2 hours before the reminder time."
 //
 // The cron fires every UTC minute. For the current hour:minute we find all
-// users whose reminder_time matches, apply the skip conditions, and dispatch
-// push notifications for each eligible user.
+// users whose reminder_time matches and for whom today, in their own time
+// zone (users.timezone), is a reminder day; apply the skip conditions; and
+// dispatch push notifications for each eligible user. Reminder days are local
+// because both apps send them as chosen; only the time is converted to UTC.
 //
 // Concurrency guard (isRunning flag): if a batch takes longer than 60 seconds
 // (unlikely but possible under load) we skip the next tick rather than
@@ -216,19 +249,18 @@ export function startDailyReminderScheduler(): void {
         const now = new Date();
         const currentHour = now.getUTCHours();
         const currentMinute = now.getUTCMinutes();
-        const currentDay = UTC_DAY_NAMES[now.getUTCDay()] as string;
 
         console.info(
           '[reminder-cron] Tick at',
           `${String(currentHour).padStart(2, '0')}:${String(currentMinute).padStart(
             2,
             '0',
-          )} UTC (day: ${currentDay})`,
+          )} UTC (reminder days checked in each user's time zone)`,
         );
 
         const [dailyDue, categoryDue] = await Promise.all([
-          getUsersToRemind(currentHour, currentMinute, currentDay),
-          getCategoryRemindersDue(currentHour, currentMinute, currentDay),
+          getUsersToRemind(now),
+          getCategoryRemindersDue(now),
         ]);
 
         // One job per push. Pro users' daily reminder skips categories that
@@ -356,7 +388,8 @@ export function startMonthlySaveCountReset(): void {
 // 08:00 on an hourly UTC tick) and sends to users with Pro access
 // (hasProAccess — cancelled Pro counts until it expires) who turned the
 // digest on and whose local clock reads 08:00. "Yesterday" is the user's
-// local calendar day. Users who saved nothing yesterday get no push.
+// local calendar day. It goes every day: reminder days don't apply. Users who
+// saved nothing yesterday get no push.
 // ─────────────────────────────────────────────────────────────────────────────
 
 const DIGEST_LOCAL_HOUR = 8;

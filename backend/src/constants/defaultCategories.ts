@@ -33,3 +33,10 @@ export const DEFAULT_CATEGORIES: DefaultCategory[] = [
 ];
 
 export const DEFAULT_CATEGORY_NAMES: string[] = DEFAULT_CATEGORIES.map((c) => c.name);
+
+/**
+ * The fallback category, found by this exact name: POST /saves files new saves
+ * here, DELETE /categories moves a deleted category's saves here, and the AI
+ * falls back to it. So it can't be renamed or deleted (routes/categories.ts).
+ */
+export const OTHER_CATEGORY_NAME = 'Other';

@@ -11,6 +11,7 @@ import {
 } from '../services/smartSortService';
 import { detectPlatform } from '../services/platform';
 import { FREE_CUSTOM_CATEGORY_LIMIT, FREE_MONTHLY_SAVE_LIMIT } from '../constants/limits';
+import { OTHER_CATEGORY_NAME } from '../constants/defaultCategories';
 import type { Prisma } from '@prisma/client';
 
 const router = Router();
@@ -395,7 +396,7 @@ router.post(
 
       // ── Default category: 'Other' (seeded at signup for every user) ───────
       const otherCategory = await prisma.category.findFirst({
-        where: { userId, name: 'Other' },
+        where: { userId, name: OTHER_CATEGORY_NAME },
         select: { id: true },
       });
 

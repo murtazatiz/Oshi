@@ -272,6 +272,8 @@ function settingsFailure(err: unknown, fallback: string, proMessage?: string): S
 /** How a failed create or edit of a Category reads in its dialog. */
 function categoryFailure(err: unknown, fallback: string): CategoryOutcome {
   if (err instanceof ApiError && err.code === 'CATEGORY_LIMIT_REACHED') return { kind: 'limit', message: err.message };
+  // E.g. one made on the phone that hasn't arrived yet; the server's words match nameProblem's.
+  if (err instanceof ApiError && err.code === 'CATEGORY_NAME_TAKEN') return { kind: 'failed', message: err.message };
   if (err instanceof ApiError && err.code === 'VALIDATION_ERROR') {
     return { kind: 'failed', message: `${fallback} Try a shorter name or another emoji.` };
   }

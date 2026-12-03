@@ -12,6 +12,7 @@ export type ErrorCode =
   | 'SAVE_LIMIT_REACHED'    // 403 — Free user at 20 save limit
   | 'CATEGORY_LIMIT_REACHED'// 403 — Free user at 3 category limit
   | 'NOT_FOUND'             // 404 — Resource does not exist or belongs to another user
+  | 'CATEGORY_NAME_TAKEN'   // 409 — Another of the user's categories has that name, ignoring case (API Contract §4)
   | 'VALIDATION_ERROR'      // 422 — Invalid request body
   | 'RATE_LIMITED'          // 429 — Too many requests
   | 'INTERNAL_ERROR';       // 500 — Unexpected server error
@@ -82,6 +83,18 @@ export const Errors = {
 
   notFound: (resource = 'Resource') =>
     new AppError('NOT_FOUND', `${resource} not found.`, 404),
+
+  /** The AI matches category names ignoring case, so two can't share one (API Contract §4). */
+  categoryNameTaken: (existingName: string) =>
+    new AppError('CATEGORY_NAME_TAKEN', `You already have a Category called “${existingName}”.`, 409),
+
+  /** "Other" is found by its name: it takes a deleted category's saves and is the AI's fallback. */
+  otherCategoryLocked: (action: 'renamed' | 'deleted') =>
+    new AppError(
+      'VALIDATION_ERROR',
+      `“Other” can’t be ${action}: Oshi puts Saves there when nothing else fits.`,
+      422,
+    ),
 
   validation: (details?: unknown) =>
     new AppError('VALIDATION_ERROR', 'Invalid request body.', 422, details),

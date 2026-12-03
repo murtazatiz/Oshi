@@ -213,7 +213,8 @@ src/
   lib/          supabase.ts (re-export for back-compat)
   theme/        index.ts (design tokens), ThemeContext.tsx (light/dark)
   utils/        thumbnailCache.ts, reminderTime.ts (local↔UTC reminder times —
-                always use it; never stamp a local time "+00")
+                always use it; never stamp a local time "+00"), categoryRules.ts
+                (Category name rules, the web's copy is lib/categoryRules.ts)
 share-extension/  ShareExtension.tsx (iOS App Group pending-share handler)
 plugins/          withShareExtension.js, withAndroidShareTarget.js (Expo config plugins)
 ```
@@ -395,6 +396,11 @@ offline queue.
 - New signups get **11 default categories** + `trial_started_at = NOW()`.
 - Save status: `unread` → `done` (sets `done_at`) / `skipped` (sets `skipped_at`);
   reverting to `unread` clears both.
+- Category names: "Other" can't be renamed or deleted (the server finds it by
+  its exact name), and no two of a person's Categories share a name ignoring
+  case (the AI matches that way). Enforced by `routes/categories.ts` (409
+  `CATEGORY_NAME_TAKEN`) and checked first by the phone (`utils/categoryRules.ts`)
+  and the web (`lib/categoryRules.ts`), with the same wording.
 - "Smart sort" (`ai_recommended`) is computed in `smartSortService`, cached in
   Redis per (user × category) for 1h, and **invalidated** on new save / status
   change / category move. Other sorts use Prisma cursor pagination directly.

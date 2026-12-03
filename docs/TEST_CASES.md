@@ -3,7 +3,7 @@
 > The regression catalogue. **Before merging any feature, run the sections it touches; before any release, run every P0.**
 > When you add a feature, add its cases here in the same PR — a feature without cases is untested by definition.
 >
-> **Doc version:** 1.0 · **Created:** 2026-09-18 17:33 UTC · **Last updated:** 2026-12-03 (Account data syncs live, #26; before that reminder days in the person's time zone, the phone reports "opened Oshi", and the sign-up rate limit) · **App/Backend:** 1.0.0
+> **Doc version:** 1.0 · **Created:** 2026-09-18 17:33 UTC · **Last updated:** 2026-12-03 (Category name rules on the server and the phone, FIX-20261203-05; before that Account data syncs live, #26; before that reminder days in the person's time zone, the phone reports "opened Oshi", and the sign-up rate limit) · **App/Backend:** 1.0.0
 
 ## How to run
 
@@ -118,6 +118,9 @@ Status legend for cases themselves: *Active* unless marked **Retired** (IDs are 
 | TC-CAT-08 | P1 | e2e | Reorder persists | In Settings move a category up twice and another down once; force-quit and reopen; check `GET /categories` | The order matches what you set, and no two categories share a `sort_order`. **Regression guard for FIX-20261123-09** (only the moved row used to be saved) |
 | TC-CAT-09 | P2 | app | Settings shows real counts | Look at Settings → Categories; tap delete on a category with saves | Each row shows "N saves" (not "undefined saves"). The confirmation reads "All N saves in this category will move to Other." |
 | TC-CAT-05 | P1 | api | Formatter contract | `PATCH /categories/:id` (rename) on a populated category; inspect any category payload | PATCH response carries **real** unread/total counts (was hardcoded 0/0 — FIX-20260918-19); every category payload includes `slug` (lowercase-hyphenated name); `reminder_override_time` is **omitted** when null, never `null` |
+| TC-CAT-10 | P0 | api | Server refuses a duplicate name | With "Travel" and "Tech": `POST /categories {"name":"travel"}`; `POST {"name":"  TRAVEL "}`; `PATCH` Tech `{"name":"Travel"}`; `PATCH` Travel `{"name":"travel"}`; `PATCH` Travel `{"name":"Travel","emoji":"🧳"}`; on a Free account at its 3-Category limit, `POST {"name":"tech"}` | The first three → `409` `CATEGORY_NAME_TAKEN`, message "You already have a Category called “Travel”."; nothing created or renamed. Travel → "travel" (its own name, another case) succeeds. Same name + new emoji succeeds. The Free account gets the `409`, not the paywall's `403`. **Regression guard for FIX-20261203-05** |
+| TC-CAT-11 | P0 | api | Server keeps "Other" | `PATCH` Other `{"name":"Misc"}`, then `{"name":"other"}`; `PATCH` Other `{"name":"Other","emoji":"🗂️"}` (what older phone builds send), then `{"emoji":"📎"}`; `DELETE` Other; then delete a Category holding Saves | Both renames → `422` `VALIDATION_ERROR`, "“Other” can’t be renamed: …", and the name stays "Other". Both emoji changes succeed. DELETE Other → `422`, "“Other” can’t be deleted: …". The deleted Category's Saves land in Other (TC-CAT-03), never with no category |
+| TC-CAT-12 | P1 | app | Name rules on the phone | Settings → Categories: tap Other, change only its emoji, Save; tap Tech and type "travel"; clear the name and tap Save Changes; **+ Add Category**: type "Food " and tap Create, then clear it and tap Create | Other's sheet is titled Edit “Other”; its name box is greyed and can't be edited, with "“Other” keeps its name…" below; the emoji change saves and the PATCH has no `name`. Typing "travel" shows "You already have a Category called “Travel”." in red under the box as it's typed, and Save Changes sends nothing. An empty name shows "Give it a name." only after tapping. New Category: "Food " shows the clash and Create sends nothing. Same words as the web (TC-WEB-28) |
 
 ## 8 · Import
 
@@ -253,7 +256,7 @@ Run against the web app (`cd web && npm run dev`, with `web/.env.local` pointing
 | TC-WEB-24 | P1 | web | Filters and empty states (#16) | Open Filter. Tick Done, then Unread, then a platform. Untick Unread. Clear filters. Then search a word nothing contains, and open a Category with no Saves | Done and Unread together show either; a platform narrows that further. The Filter button shows how many are ticked. Only platforms in the Library are offered. Filters that match nothing say "No saves match these filters" with **Clear filters**; a search that matches nothing says `No results for "…"` with **Clear search** (or **Clear search and filters**); the empty Category says "Nothing in <name> yet" |
 | TC-WEB-25 | P1 | e2e | Sort matches the phone; sort and view stay on this browser (#16) | Same account on phone and web, both on AI Recommended: compare the order. On the web pick each sort, switch to List, reload. Open the web in another browser, and check the phone | The web's smart order matches the phone's. Each sort asks the server for it (`GET /saves?sort=…`) and the cards reorder; Oldest, Shortest (unknown lengths last) and Manual match the phone. After a reload the sort and List view are kept, and the first load already uses them. The other browser and the phone keep their own sort and view |
 | TC-WEB-27 | P0 | e2e | Make, rename and delete a Category on the web; the phone follows (#17) | Phone and web open on the same account. On the web: New Category "Woodworking" with 🛠️; save a link about woodworking; rename it "Woodshop" with a typed 🪚; then delete Cooking (which holds Saves) while it's open | The new Category appears at the end of both lists within a few seconds. The link's Save lands in Woodworking once the AI has run. The rename shows on the phone and on every Save card. Deleting asks first ("Its N Saves will move to Other"); then Cooking disappears from both apps, its Saves show Other, Other's count goes up by N, and the web goes back to All saves |
-| TC-WEB-28 | P1 | web | Category rules on the web (#17) | New Category: press Create with no name; type "travel" (Travel exists); open "Other"'s menu; edit "Other"; edit any Category and Save without changing anything | "Give it a name." The clash says "You already have a Category called "Travel"." and nothing is sent. Other's menu has no Delete and says "Change emoji"; its name box is read-only and only the emoji is sent. Saving with no change sends no request |
+| TC-WEB-28 | P1 | web | Category rules on the web (#17) | New Category: press Create with no name; type "travel" (Travel exists); open "Other"'s menu; edit "Other"; edit any Category and Save without changing anything | "Give it a name." The clash says "You already have a Category called "Travel"." and nothing is sent. Other's menu has no Delete and says "Change emoji"; its name box is read-only and only the emoji is sent. Saving with no change sends no request. Changing only the emoji of a Category never shows a clash. A clash the web couldn't see (a Category made on the phone a moment ago, before it arrives) shows the server's refusal in the dialog with the same words (TC-CAT-10) |
 | TC-WEB-29 | P1 | e2e | Free Category limit on the web (#17) | Free account with no custom Categories: make 3. Open New Category again. Then, with 2 custom on the web, make a 3rd on the phone and (before the web shows it) try one more on the web. Switch the account to Pro | The dialog counts down "3 of 3 … 1 of 3 custom Categories left", and the 11 defaults never count. At 3, New Category shows Pro and the dialog explains the limit instead of the form, with nothing sent. The server's refusal shows the same explanation. On Pro there's no note and no limit |
 | TC-WEB-30 | P1 | web | Reorder and the options menu (#17) | Point at a Category, open ⋯, Move up; reload. With the keyboard: Tab to a ⋯, Enter, arrows, End, Esc. With the reading panel open, press Esc inside the menu. Make the DELETE fail (offline mid-request) | The count gives way to ⋯ while pointed at or focused. Move up swaps it with the one above (two PATCHes swapping `sort_order`), and the order stays after a reload and on the phone. The first can't move up, the last can't move down. Enter opens the menu on its first item, arrows and Home/End move, Esc closes it back to the button and leaves the panel open. A failed delete puts the Category and its Saves back, with a toast |
 | TC-WEB-26 | P2 | web | 500 Saves stay smooth (#16) | An account with 500 Saves; open DevTools → Performance and record. Type a search quickly, tick a filter, and scroll from top to bottom | Typing never stalls (no frame over ~100 ms; results follow within a moment). A filter applies within 300 ms. Scrolling holds 60 fps |
@@ -315,7 +318,7 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 | Library 4 | 9 | J5 |
 | Smart sort 5 | 5 | J5 |
 | Actions 6 | 7 | J5, J6 |
-| Categories 7 | 9 | J8 |
+| Categories 7 | 12 | J8 |
 | Import 8 | 3 | J7 |
 | Offline 9 | 4 | J3 |
 | Notifications 10 | 13 | J4 |
@@ -329,7 +332,7 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 | Web app 18 | 53 | — |
 | Sync 19 | 15 | — |
 
-**Total: 173 cases (P0: 64 · P1: 97 · P2: 12 — plus the P0 gate, so 65 P0 rows in all).**
+**Total: 176 cases (P0: 66 · P1: 98 · P2: 12 — plus the P0 gate, so 67 P0 rows in all).**
 
 > Paywall wiring landed 2026-11-23 (FIX-20261123-01); TC-SUB-01 is no longer known-blocked.
 >
@@ -341,6 +344,7 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 |-------------|------------|--------|
 | 1.0 | 2026-09-18 17:33 | Initial catalogue: 64 cases across 15 areas. |
 | 1.1 | 2026-09-18 18:30 | +4 regression cases for the wave-2 fixes (AUTH-07, LIB-09, SORT-05, CAT-05); AUTH-01/03, ACT-03, NOTIF-03 sharpened; paywall known-blocked note. |
+| 3.4 | 2026-12-03 | +CAT-10, CAT-11: the server refuses a duplicate Category name (409 `CATEGORY_NAME_TAKEN`) and renaming or deleting "Other". +CAT-12: the phone's name rules. WEB-28 extended: emoji-only edits never clash; a clash the web couldn't see shows the server's words (FIX-20261203-05). |
 | 3.3 | 2026-12-03 | SYNC-10…15: Account data syncs live between the apps: plan, Streak, name and photo, reminders and the Morning Digest, analytics opt-out, and Device preferences staying put (#26). |
 | 3.2 | 2026-12-03 | NOTIF-11…13: the phone reporting "opened Oshi" on foreground (FIX-20261203-04), reminder days judged in the person's time zone for daily and Category reminders and the in-app check (FIX-20261203-03); NOTIF-02 covers both apps. |
 | 3.1 | 2026-12-03 | +SEC-07: the sign-up rate limit (5 a minute from one address) and the message both apps show for it (FIX-20261203-02). |

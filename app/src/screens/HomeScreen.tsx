@@ -500,6 +500,8 @@ export default function HomeScreen(): React.JSX.Element {
         const state = useSavesStore.getState();
         void state.fetchCategories();
         void state.fetchSaves({ refresh: true });
+        // The account too: a plan or Streak changed in the web app, or a lapsed Streak (#26)
+        void useAuthStore.getState().refreshProfile();
       }
       lastState = nextState;
     };

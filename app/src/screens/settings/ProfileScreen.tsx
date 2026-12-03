@@ -11,7 +11,7 @@
  *   • Pro badge when subscription_status = 'pro'
  *   • Stats: items saved, categories
  */
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActionSheetIOS,
   ActivityIndicator,
@@ -61,14 +61,19 @@ export default function ProfileScreen(): React.JSX.Element {
   const user = useAuthStore((s) => s.user);
   // The live Streak (updated by each 'opened' signal), not the profile snapshot
   const streakCount = useSubscriptionStore((s) => s.streakCount);
-  const setUser = useAuthStore((s) => s._setSession); // we patch user via store internals
-  const authStore = useAuthStore();
+  const applyProfileChanges = useAuthStore((s) => s.applyProfileChanges);
 
   const [displayName, setDisplayName] = useState(user?.displayName ?? '');
   const [isEditingName, setIsEditingName] = useState(false);
   const [isSavingName, setIsSavingName] = useState(false);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
-  const [avatarUri, setAvatarUri] = useState<string | undefined>(user?.avatarUrl);
+  // The account's photo, so one changed in the web app shows here live (#26)
+  const avatarUri = user?.avatarUrl;
+
+  // Outside editing, the name field follows the account (a change on the web).
+  useEffect(() => {
+    if (!isEditingName) setDisplayName(user?.displayName ?? '');
+  }, [user?.displayName, isEditingName]);
 
   const nameInputRef = useRef<TextInput>(null);
 
@@ -126,17 +131,9 @@ export default function ProfileScreen(): React.JSX.Element {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
 
-      // Update local display immediately
-      setAvatarUri(res.data.avatar_url);
+      // Show it straight away; Live Sync carries it to the web app
+      applyProfileChanges({ avatarUrl: res.data.avatar_url });
       analytics.settingsAvatarUploaded();
-
-      // Patch authStore user — update avatarUrl via direct store mutation
-      const current = useAuthStore.getState();
-      if (current.user) {
-        useAuthStore.setState({
-          user: { ...current.user, avatarUrl: res.data.avatar_url },
-        });
-      }
     } catch {
       Alert.alert('Upload failed', 'Could not upload your photo. Please try again.');
     } finally {
@@ -175,10 +172,7 @@ export default function ProfileScreen(): React.JSX.Element {
     try {
       await apiClient.patch('/users/me', { display_name: trimmed });
       analytics.settingsDisplayNameChanged();
-      const current = useAuthStore.getState();
-      if (current.user) {
-        useAuthStore.setState({ user: { ...current.user, displayName: trimmed } });
-      }
+      applyProfileChanges({ displayName: trimmed });
       setIsEditingName(false);
     } catch {
       Alert.alert('Error', 'Could not save display name.');

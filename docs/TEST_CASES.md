@@ -3,7 +3,7 @@
 > The regression catalogue. **Before merging any feature, run the sections it touches; before any release, run every P0.**
 > When you add a feature, add its cases here in the same PR — a feature without cases is untested by definition.
 >
-> **Doc version:** 1.0 · **Created:** 2026-09-18 17:33 UTC · **Last updated:** 2026-12-02 (sign-up and onboarding on the web, #24) · **App/Backend:** 1.0.0
+> **Doc version:** 1.0 · **Created:** 2026-09-18 17:33 UTC · **Last updated:** 2026-12-03 (Account data syncs live, #26) · **App/Backend:** 1.0.0
 
 ## How to run
 
@@ -292,6 +292,12 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 | TC-SYNC-07 | P1 | e2e | Catch-up after a dropped connection | Turn B's network off. On A add a Save and delete another. Turn B's network back on and leave B on the Library | B shows both changes within about 30 seconds of reconnecting, without a manual refresh. Also: background B, make a change on A, bring B back; it shows (foreground refresh) |
 | TC-SYNC-08 | P2 | e2e | Nightly purge | Hard-delete a Save row of the account in the Supabase table editor (stands in for the purge) | It disappears from B's Library within seconds |
 | TC-SYNC-09 | P1 | api | Realtime publication | In Supabase SQL Editor run the final `SELECT` of `20261202_realtime_sync.sql` | Lists `categories`, `saves` and `users`. Table Editor shows RLS enabled on all three |
+| TC-SYNC-10 | P0 | e2e | Plan (#26) | Free account. B is the web app with a Save that has tags open in the reading panel. Upgrade to Pro on A (the phone). Then, with A open on Settings, set the account back to `free` in the Supabase table editor (stands in for a lapse; web → phone once the web sells Pro, #20) | Within seconds, without signing out or reloading: B's panel shows the tags and B's Settings says Pro with the Morning Digest unlocked. After the change to `free`, A's Morning Digest switch locks again and B shows the Free plan |
+| TC-SYNC-11 | P0 | e2e | Streak (#26) | A is the phone, open on the Library. On the web, open a Save that is the day's first | A's flame shows the new count within seconds. Only the web celebrates a milestone; A doesn't (`streak_new_day`, §3.11 of APP_BEHAVIOUR) |
+| TC-SYNC-12 | P1 | e2e | Name and photo (#26) | Change the name and the photo on the web while the phone shows Profile. Then change both on the phone while the web shows Settings. Then start typing a name on the web and change the name on the phone | Each change shows on the other app within seconds. The web's half-typed name stays as typed; it shows the phone's name after Discard or a reload |
+| TC-SYNC-13 | P1 | e2e | Reminders and Morning Digest (#26) | Pro account. Change the reminder time, days and Morning Digest on the web and save, with the phone on Settings → Daily Reminder. Then on the phone change the time without saving, and change the days on the web | The phone shows the web's saved time, days and Digest within seconds. With an unsaved change on the phone, the phone keeps it until saved |
+| TC-SYNC-14 | P1 | e2e | Analytics opt-out (#26) | Web open on Settings, PostHog Live events open. Turn Analytics off on the phone; use the web for a minute. Turn it back on. Then turn it off on the web and look at the phone's Settings | Within seconds of turning it off on the phone, the web's "Share anonymous usage data" switch is off and no more web events arrive, without a reload. Back on: events flow again. Off on the web: the phone's switch turns off within seconds and its events stop. An opt-out made on a phone while offline still wins at its next sign-in (ADR-0024) |
+| TC-SYNC-15 | P2 | e2e | Device preferences stay put (#26) | Set dark mode on the phone, and List view and a sort on the web. Then change the name, plan and reminders from the other app | Theme, view and sort don't change on either app |
 
 ## Coverage map
 
@@ -316,9 +322,9 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 | Data retention 16 | 2 | J12 |
 | Analytics 17 | 5 | — |
 | Web app 18 | 53 | — |
-| Sync 19 | 9 | — |
+| Sync 19 | 15 | — |
 
-**Total: 162 cases (P0: 60 · P1: 91 · P2: 11 — plus the P0 gate, so 61 P0 rows in all).**
+**Total: 168 cases (P0: 62 · P1: 94 · P2: 12 — plus the P0 gate, so 63 P0 rows in all).**
 
 > Paywall wiring landed 2026-11-23 (FIX-20261123-01); TC-SUB-01 is no longer known-blocked.
 >
@@ -330,6 +336,7 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 |-------------|------------|--------|
 | 1.0 | 2026-09-18 17:33 | Initial catalogue: 64 cases across 15 areas. |
 | 1.1 | 2026-09-18 18:30 | +4 regression cases for the wave-2 fixes (AUTH-07, LIB-09, SORT-05, CAT-05); AUTH-01/03, ACT-03, NOTIF-03 sharpened; paywall known-blocked note. |
+| 2.9 | 2026-12-03 | SYNC-10…15: Account data syncs live between the apps: plan, Streak, name and photo, reminders and the Morning Digest, analytics opt-out, and Device preferences staying put (#26). |
 | 2.8 | 2026-12-02 | WEB-50…53: web sign-up through onboarding to the phone, who sees onboarding, sign-up checks, the phone app banner (#24); AUTH-11 can start from the web sign-up. |
 | 2.7 | 2026-12-02 | WEB-46…49: one Streak across both apps, the milestone celebration, the Streak staying current and in Settings, the header on small screens (#23); ENG-02 checks `streak_new_day`. |
 | 2.6 | 2026-12-02 | WEB-41…45: bulk actions with undo, ticking and Select all, keyboard shortcuts, and the `POST /saves/bulk` rules (#22). |

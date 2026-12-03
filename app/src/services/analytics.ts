@@ -52,13 +52,33 @@ export async function initAnalytics(): Promise<void> {
 // Opt-out helpers (PRD §5.9)
 // ─────────────────────────────────────────────────────────────────────────────
 
+type OptOutListener = (isOptedOut: boolean) => void;
+const optOutListeners = new Set<OptOutListener>();
+
+/**
+ * Hear this device's choice change, whoever changes it: the Settings switch,
+ * or the account's choice made in the web app arriving by Live Sync (#26).
+ */
+export function onOptOutChange(listener: OptOutListener): () => void {
+  optOutListeners.add(listener);
+  return () => {
+    optOutListeners.delete(listener);
+  };
+}
+
+function notifyOptOut(isOptedOut: boolean): void {
+  for (const listener of optOutListeners) listener(isOptedOut);
+}
+
 export async function optOutAnalytics(): Promise<void> {
   _posthog?.optOut();
+  notifyOptOut(true);
   await AsyncStorage.setItem(OPT_OUT_KEY, 'true');
 }
 
 export async function optInAnalytics(): Promise<void> {
   _posthog?.optIn();
+  notifyOptOut(false);
   await AsyncStorage.setItem(OPT_OUT_KEY, 'false');
 }
 
@@ -100,6 +120,11 @@ export function setSuperProperties(props: {
     days_since_signup: daysSince,
   };
   _posthog?.identify(props.userId);
+}
+
+/** The plan changed while signed in (#26): later events carry the new one. */
+export function setSubscriptionStatusProperty(subscriptionStatus: string): void {
+  _superProps = { ..._superProps, subscription_status: subscriptionStatus };
 }
 
 /** Call on logout */

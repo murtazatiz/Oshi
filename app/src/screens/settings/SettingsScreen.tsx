@@ -40,7 +40,7 @@ import { ReminderSettings } from '../../components/ReminderSettings';
 import { TimePicker } from '../../components/TimePicker';
 import { formatUtcTimetzLocal, localToUtcTimetz, utcTimetzToLocal } from '../../utils/reminderTime';
 import { useSavesActions, useSavesStore, type CategoryData } from '../../store/savesStore';
-import analytics, { optOutAnalytics, optInAnalytics, isOptedOut } from '../../services/analytics';
+import analytics, { optOutAnalytics, optInAnalytics, isOptedOut, onOptOutChange } from '../../services/analytics';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -311,6 +311,10 @@ export default function SettingsScreen(): React.JSX.Element {
     void loadSettings();
     void isOptedOut().then(setAnalyticsOptedOut);
   }, []);
+
+  // The switch follows the device's choice, which follows the account's: a
+  // change made in the web app shows here live (#26).
+  useEffect(() => onOptOutChange(setAnalyticsOptedOut), []);
 
   async function loadSettings(): Promise<void> {
     await fetchCategories();

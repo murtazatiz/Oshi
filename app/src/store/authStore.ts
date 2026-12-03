@@ -25,6 +25,13 @@ export interface AuthUser {
   /** Whether any phone ever registered a push token for this account (#12) */
   hasPushToken?: boolean;
   notificationPermission?: 'not_asked' | 'granted' | 'denied';
+  /** users.reminder_time, in UTC ("19:00:00+00"); ReminderSettings shows it in local time */
+  reminderTime?: string;
+  /** users.reminder_days ('sun'…'sat') */
+  reminderDays?: string[];
+  morningDigest?: boolean;
+  /** users.analytics_opt_out, the account's choice; App.tsx keeps the device's in step (#26) */
+  analyticsOptOut?: boolean;
 }
 
 /** Outcome of a completed Google sign-in; null from signInWithGoogle means the user backed out. */
@@ -74,6 +81,14 @@ interface AuthActions {
   declineAccountRestore: () => Promise<void>;
   /** The phone setup steps are done (or skipped): go on to the Library. */
   finishPhoneSetup: () => void;
+  /**
+   * Re-read the account (GET /users/me) and merge it into `user`: Live Sync of
+   * Account data (#26), the foreground refresh, and screens that need it fresh.
+   * A failed read changes nothing.
+   */
+  refreshProfile: () => Promise<void>;
+  /** This phone just saved these account fields: show them before Live Sync confirms. */
+  applyProfileChanges: (changes: Partial<Omit<AuthUser, 'id' | 'email'>>) => void;
   /** Sends reset email via backend POST /auth/reset-password — PRD §3.5.2 */
   sendPasswordReset: (email: string) => Promise<void>;
   /** Updates password using token from deep link — PRD §3.5.2 */
@@ -103,6 +118,11 @@ interface ProfileResult {
   /** The server set the account up on this request (first social sign-in) */
   isNewAccount: boolean;
 }
+
+/** The newest refreshProfile; an older read that lands later is dropped. */
+let latestProfileRefresh = 0;
+/** Counts applyProfileChanges, so a read that started before one doesn't undo it. */
+let profileEdits = 0;
 
 /** Where Google sends the browser back to; must be in Supabase's Redirect URLs list. */
 const OAUTH_REDIRECT_URL = 'oshi://auth/callback';
@@ -152,6 +172,10 @@ async function fetchProfile(): Promise<ProfileResult> {
       timezone?: string;
       has_push_token?: boolean;
       notification_permission?: AuthUser['notificationPermission'];
+      reminder_time?: string | null;
+      reminder_days?: string[] | null;
+      morning_digest?: boolean;
+      analytics_opt_out?: boolean;
       account_deleted_at?: string;
       purge_after?: string;
       just_created?: boolean;
@@ -167,6 +191,10 @@ async function fetchProfile(): Promise<ProfileResult> {
         ...(d.timezone ? { timezone: d.timezone } : {}),
         ...(typeof d.has_push_token === 'boolean' ? { hasPushToken: d.has_push_token } : {}),
         ...(d.notification_permission ? { notificationPermission: d.notification_permission } : {}),
+        ...(d.reminder_time ? { reminderTime: d.reminder_time } : {}),
+        ...(Array.isArray(d.reminder_days) ? { reminderDays: d.reminder_days } : {}),
+        ...(typeof d.morning_digest === 'boolean' ? { morningDigest: d.morning_digest } : {}),
+        ...(typeof d.analytics_opt_out === 'boolean' ? { analyticsOptOut: d.analytics_opt_out } : {}),
       },
       pendingRestore:
         d.account_deleted_at && d.purge_after
@@ -210,6 +238,10 @@ function mapUser(supabaseUser: User, profile?: Partial<AuthUser>): AuthUser {
     ...(profile?.timezone ? { timezone: profile.timezone } : {}),
     ...(profile?.hasPushToken !== undefined ? { hasPushToken: profile.hasPushToken } : {}),
     ...(profile?.notificationPermission ? { notificationPermission: profile.notificationPermission } : {}),
+    ...(profile?.reminderTime ? { reminderTime: profile.reminderTime } : {}),
+    ...(profile?.reminderDays ? { reminderDays: profile.reminderDays } : {}),
+    ...(profile?.morningDigest !== undefined ? { morningDigest: profile.morningDigest } : {}),
+    ...(profile?.analyticsOptOut !== undefined ? { analyticsOptOut: profile.analyticsOptOut } : {}),
   };
 }
 
@@ -508,6 +540,28 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
 
   finishPhoneSetup(): void {
     set({ needsPhoneSetup: false });
+  },
+
+  async refreshProfile(): Promise<void> {
+    const userId = get().user?.id;
+    if (!userId) return;
+    const ticket = ++latestProfileRefresh;
+    const editsBefore = profileEdits;
+    const { profile, pendingRestore } = await fetchProfile();
+    const current = get().user;
+    // Keep what's newer: a later read is on its way, this phone changed the
+    // account meanwhile (that change's own Live Sync update follows), or a
+    // different account is signed in now.
+    if (!profile || !current || current.id !== userId) return;
+    if (ticket !== latestProfileRefresh || profileEdits !== editsBefore) return;
+    set({ user: { ...current, ...profile }, pendingAccountRestore: pendingRestore });
+  },
+
+  applyProfileChanges(changes): void {
+    const current = get().user;
+    if (!current) return;
+    profileEdits += 1;
+    set({ user: { ...current, ...changes } });
   },
 
   /**

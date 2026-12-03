@@ -4,10 +4,13 @@
  * The daily-reminder editor: notification permission, reminder time, reminder
  * days, and the Pro Morning Digest toggle (a paywall trigger for free users,
  * PRD §8.3). Rendered inline in Settings and as the RemindersScreen
- * (oshi://settings/reminders), so the two can never drift. Loads and saves
- * its own data: GET /users/me, PATCH /notifications/settings.
+ * (oshi://settings/reminders), so the two can never drift. Shows the
+ * account's settings from authStore (re-read on open) and saves with PATCH
+ * /notifications/settings. A change made in the web app arrives by Live Sync
+ * (#26) and shows here unless there are unsaved changes on screen.
  */
 import React, { useEffect, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { Alert, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
@@ -36,12 +39,23 @@ export function ReminderSettings(): React.JSX.Element {
   const isPro = useAuthStore(
     (s) => s.user?.subscriptionStatus === 'pro' || s.user?.subscriptionStatus === 'trial',
   );
+  // The account's saved settings (days joined, so a re-read with the same days isn't a change)
+  const saved = useAuthStore(
+    useShallow((s) => ({
+      time: s.user?.reminderTime,
+      days: s.user?.reminderDays?.join(','),
+      digest: s.user?.morningDigest,
+    })),
+  );
+  const applyProfileChanges = useAuthStore((s) => s.applyProfileChanges);
 
   // ── Reminder state ────────────────────────────────────────────────────────
   const [reminderHour, setReminderHour] = useState(19);
   const [reminderMinute, setReminderMinute] = useState(0);
   const [reminderDays, setReminderDays] = useState<ReminderDay[]>(DEFAULT_DAYS);
   const [morningDigest, setMorningDigest] = useState(false);
+  /** Edited here and not saved yet: Live Sync leaves the form alone until then. */
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [isSavingReminder, setIsSavingReminder] = useState(false);
   const [notificationPermission, setNotificationPermission] = useState<
     'undetermined' | 'granted' | 'denied' | null
@@ -51,33 +65,31 @@ export function ReminderSettings(): React.JSX.Element {
   // ── Load ──────────────────────────────────────────────────────────────────
 
   useEffect(() => {
-    void loadReminders();
+    // Fresh settings on open; they arrive through `saved` below.
+    void useAuthStore.getState().refreshProfile();
+    void loadPermission();
   }, []);
 
-  async function loadReminders(): Promise<void> {
-    try {
-      const userRes = await apiClient.get<{
-        reminder_time: string | null;
-        reminder_days: string[] | null;
-        morning_digest?: boolean;
-      }>('/users/me');
-
-      if (userRes.data.reminder_time) {
-        const local = utcTimetzToLocal(userRes.data.reminder_time);
-        setReminderHour(local.hour);
-        setReminderMinute(local.minute);
-      }
-      if (Array.isArray(userRes.data.reminder_days)) {
-        const days = userRes.data.reminder_days
-          .map((s) => REMINDER_DAY_API.indexOf(s as (typeof REMINDER_DAY_API)[number]))
-          .filter((i): i is ReminderDay => i >= 0);
-        if (days.length > 0) setReminderDays(days.sort((a, b) => a - b));
-      }
-      setMorningDigest(userRes.data.morning_digest ?? false);
-    } catch {
-      // Non-fatal: UI shows default values
+  // Show the account's settings: on open, and live after a change in the web
+  // app, but never over edits that haven't been saved.
+  useEffect(() => {
+    if (hasUnsavedChanges) return;
+    if (saved.time) {
+      const local = utcTimetzToLocal(saved.time);
+      setReminderHour(local.hour);
+      setReminderMinute(local.minute);
     }
+    if (saved.days !== undefined) {
+      const days = saved.days
+        .split(',')
+        .map((s) => REMINDER_DAY_API.indexOf(s as (typeof REMINDER_DAY_API)[number]))
+        .filter((i): i is ReminderDay => i >= 0);
+      if (days.length > 0) setReminderDays(days.sort((a, b) => a - b));
+    }
+    setMorningDigest(saved.digest ?? false);
+  }, [saved.time, saved.days, saved.digest, hasUnsavedChanges]);
 
+  async function loadPermission(): Promise<void> {
     try {
       const { status } = await Notifications.getPermissionsAsync();
       setNotificationPermission(status);
@@ -146,6 +158,13 @@ export function ReminderSettings(): React.JSX.Element {
         // Pro-only (PRD §3.7.2); free users never see the switch on
         ...(isPro ? { morning_digest: morningDigest } : {}),
       });
+      // Saved: the account holds these now, and the form follows it again
+      applyProfileChanges({
+        reminderTime: timeStr,
+        reminderDays: dayStrings,
+        ...(isPro ? { morningDigest } : {}),
+      });
+      setHasUnsavedChanges(false);
       analytics.settingsReminderSaved({ hour: reminderHour, days_count: reminderDays.length });
       Alert.alert('Saved', 'Reminder settings updated.');
     } catch {
@@ -161,6 +180,22 @@ export function ReminderSettings(): React.JSX.Element {
     setReminderDays((prev) =>
       prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day].sort((a, b) => a - b),
     );
+    setHasUnsavedChanges(true);
+  }
+
+  function changeHour(hour: number): void {
+    setReminderHour(hour);
+    setHasUnsavedChanges(true);
+  }
+
+  function changeMinute(minute: number): void {
+    setReminderMinute(minute);
+    setHasUnsavedChanges(true);
+  }
+
+  function changeDigest(isOn: boolean): void {
+    setMorningDigest(isOn);
+    setHasUnsavedChanges(true);
   }
 
   return (
@@ -202,8 +237,8 @@ export function ReminderSettings(): React.JSX.Element {
       <TimePicker
         hour={reminderHour}
         minute={reminderMinute}
-        onChangeHour={setReminderHour}
-        onChangeMinute={setReminderMinute}
+        onChangeHour={changeHour}
+        onChangeMinute={changeMinute}
       />
 
       <Text style={[reminderStyles.sublabel, { color: colors.textMuted, marginTop: 16 }]}>Reminder days</Text>
@@ -240,7 +275,7 @@ export function ReminderSettings(): React.JSX.Element {
         </View>
         <Switch
           value={isPro && morningDigest}
-          onValueChange={isPro ? setMorningDigest : () => openPaywall('settings')}
+          onValueChange={isPro ? changeDigest : () => openPaywall('settings')}
           trackColor={{ true: colors.accent }}
         />
       </View>

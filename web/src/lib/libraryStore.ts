@@ -233,6 +233,8 @@ let changesDuringLoad: Change[] = [];
 let loadsInFlight = 0;
 /** Only the newest load's result is used, so an older one (a previous sort) can't land last. */
 let latestLoad = 0;
+/** The newest GET /users/me; an older one that lands later is dropped. */
+let latestProfileLoad = 0;
 let toastCounter = 0;
 /** library_search_performed waits for typing to settle (#21). */
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
@@ -592,8 +594,13 @@ export const useLibraryStore = create<LibraryStore>((set, get) => {
     },
 
     async loadProfile() {
+      const ticket = ++latestProfileLoad;
+      const before = get().profile;
       try {
-        set({ profile: await api<Profile>('/users/me') });
+        const profile = await api<Profile>('/users/me');
+        // Keep what's newer: a later load is on its way, or this browser changed
+        // the account meanwhile (that change's own Live Sync update follows).
+        if (ticket === latestProfileLoad && get().profile === before) set({ profile });
         return true;
       } catch {
         // Plan-dependent extras (tags) stay hidden until it loads.

@@ -4,7 +4,7 @@ import 'react-native-gesture-handler'; // Must be the very first import — requ
 import { initSentry, setSentryUser, clearSentryUser, wrapWithSentry } from './src/services/errorMonitoring';
 initSentry();
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { ShareIntentProvider } from 'expo-share-intent';
 import { StatusBar } from 'expo-status-bar';
@@ -21,7 +21,10 @@ import { initialisePurchases } from './src/services/purchases';
 import {
   initAnalytics,
   isOptedOut,
+  optInAnalytics,
+  optOutAnalytics,
   setSuperProperties,
+  setSubscriptionStatusProperty,
   resetAnalyticsUser,
 } from './src/services/analytics';
 import { apiClient } from './src/services/apiClient';
@@ -74,17 +77,32 @@ function AuthInitialiser(): null {
     void initialise();
   }, [initialise]);
 
-  // Server-side analytics respect the opt-out only if the server knows about
-  // it; re-send a device opt-out on each sign-in (covers opt-outs made before
-  // the setting synced, or a failed sync).
+  // The analytics choice is Account data (#26, ADR-0024). At the first look
+  // at an account, opting out wins: a device opt-out the server hasn't heard
+  // of (made offline, or before the setting synced) is re-sent, and an account
+  // opt-out (made in the web app) turns this device's tracking off. After
+  // that, a change to the account's choice is followed both ways, live.
+  const lastServerOptOut = useRef<{ userId: string; isOptedOut: boolean } | null>(null);
   useEffect(() => {
-    if (!session) return;
-    void isOptedOut().then((optedOut) => {
-      if (optedOut) {
+    if (!user) {
+      lastServerOptOut.current = null;
+      return;
+    }
+    const serverOptOut = user.analyticsOptOut;
+    const previous = lastServerOptOut.current;
+    if (serverOptOut !== undefined) lastServerOptOut.current = { userId: user.id, isOptedOut: serverOptOut };
+    if (serverOptOut !== undefined && previous?.userId === user.id) {
+      if (previous.isOptedOut !== serverOptOut) void (serverOptOut ? optOutAnalytics() : optInAnalytics());
+      return;
+    }
+    void isOptedOut().then((isDeviceOptedOut) => {
+      if (isDeviceOptedOut && serverOptOut !== true) {
         void apiClient.patch('/users/me', { analytics_opt_out: true }).catch(() => {});
+      } else if (!isDeviceOptedOut && serverOptOut === true) {
+        void optOutAnalytics();
       }
     });
-  }, [session?.user.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [user?.id, user?.analyticsOptOut]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Sync JWT to App Group whenever the session changes so the iOS Share
   // Extension always has a valid token (PRD §3.1.3)
@@ -118,9 +136,29 @@ function AuthInitialiser(): null {
       } catch {
         // RevenueCat may not be available in Expo Go — non-fatal
       }
-      setServerFlags({ subscriptionStatus: user.subscriptionStatus });
+      // The plan as it is now: Live Sync may have changed it while RevenueCat loaded
+      const latest = useAuthStore.getState().user;
+      setServerFlags({
+        subscriptionStatus: latest?.id === user.id ? latest.subscriptionStatus : user.subscriptionStatus,
+      });
     })();
   }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The plan can change while the app is open (Pro bought in the web app, a
+  // Trial ending): Live Sync brings the new one (#26) and Pro features follow.
+  const knownPlan = useRef<{ userId: string; status: string } | null>(null);
+  useEffect(() => {
+    if (!user) {
+      knownPlan.current = null;
+      return;
+    }
+    const previous = knownPlan.current;
+    knownPlan.current = { userId: user.id, status: user.subscriptionStatus };
+    // The first look is the sign-in effect's, after RevenueCat has loaded.
+    if (previous?.userId !== user.id || previous.status === user.subscriptionStatus) return;
+    setServerFlags({ subscriptionStatus: user.subscriptionStatus });
+    setSubscriptionStatusProperty(user.subscriptionStatus);
+  }, [user?.id, user?.subscriptionStatus]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The flame counter shows the server's Streak (ADR-0029). A profile load
   // never celebrates; only an 'opened' signal crossing a milestone does
@@ -138,8 +176,9 @@ function AuthInitialiser(): null {
     void apiClient
       .patch('/users/me', { timezone: zone })
       .then(() => {
-        const current = useAuthStore.getState().user;
-        if (current?.id === user.id) useAuthStore.setState({ user: { ...current, timezone: zone } });
+        if (useAuthStore.getState().user?.id === user.id) {
+          useAuthStore.getState().applyProfileChanges({ timezone: zone });
+        }
       })
       .catch(() => {/* retried on the next launch */});
   }, [user?.id, user?.timezone]); // eslint-disable-line react-hooks/exhaustive-deps

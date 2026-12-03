@@ -196,9 +196,17 @@ Started in `web/src/instrumentation-client.ts`; both follow the signed-in accoun
 - **saves update with `deleted_at` set, or delete (nightly purge)** → `removeSave` (also drops it from a multi-select and its cached thumbnail). Unknown ids are ignored.
 - **categories update** → `applyCategoryChange` renames the tab and every card showing it; **delete** → `removeCategory` (back to All if it was open; its Saves arrive separately as moves to Other).
 - Counts, slugs, new Categories and order come from a debounced (600 ms) `GET /categories` after any change that moves a count: a new or removed Save, a status or Category change, or the AI finishing. A device's own echoed changes don't trigger it, because its optimistic state already matches.
-- If the channel rejoins after a dropped connection, the Library and Categories reload once. App foreground already reloads.
+- If the channel rejoins after a dropped connection, the Library, Categories and the account reload once. App foreground already reloads (the account too).
 
-Subscribed while HomeScreen is mounted and a user session exists; idempotent resubscribe; torn down on unmount/sign-out. Needs `20261202_realtime_sync.sql` (categories in the publication). **Realtime over polling, always.**
+Subscribed while HomeScreen is mounted and a user session exists; idempotent resubscribe; torn down on unmount/sign-out. Needs `20261202_realtime_sync.sql` (categories and users in the publication). **Realtime over polling, always.**
+
+**Account data (#26):** the same channel listens for `users` UPDATE on the person's own row (`id=eq.<userId>`). The row isn't mapped: a debounced (600 ms) re-read of `GET /users/me` does the work, so a burst of writes (a Save, then its count) costs one read, and server-worked values (a lapsed Streak, banner flags, a pending deletion) stay the server's. On the phone this is `authStore.refreshProfile()`, which merges into `user`; on the web, `libraryStore.loadProfile()`. Both drop a read that a newer read or this device's own change has overtaken (that change's own update follows). What follows live:
+- **Plan:** `subscriptionStatus` changes drive `subscriptionStore.setServerFlags` (App.tsx), so Pro bought in the web app unlocks Pro on an open phone; the web's `hasProFeatures` reads the profile.
+- **Streak:** the phone's flame follows `user.streakCount`; the web's header reads `profile.streak_count`. Neither celebrates a Streak counted on the other device (`streak_new_day` is only in the `opened` response, §3.11).
+- **Name and photo:** the phone's Profile screen shows the account's (its name field follows unless it's being edited); the web's Settings shows the profile unless something is typed.
+- **Reminders and Morning Digest:** the phone's ReminderSettings shows the account's values from `authStore` (re-read on open) unless it has unsaved changes; after a save it shows the saved values. The web's ReminderSection keeps drafts separate from the profile.
+- **Analytics opt-out:** the phone keeps its device choice (AsyncStorage) in step with `users.analytics_opt_out`. At the first look at an account, opting out wins either way: a device opt-out the server hasn't heard of is re-sent (ADR-0024), and an account opt-out turns the phone's tracking off. After that, a change to the account's choice is followed both ways, and the Settings switch follows (`onOptOutChange`). The web follows the profile (ADR-0031).
+- **Device preferences** (theme, view, sort) are on the device, not the account, and never change from here.
 
 **Web app (#13):** `web/src/lib/realtime.ts` runs the same channel and row rules, routed into `web/src/lib/libraryStore.ts` (`upsertSave`, `removeSave`, `applyCategoryChange`, `removeCategory`, debounced `refreshCategories`). A live change that lands while a full load is in flight is replayed on top of that load's result, so an older response can't undo it. A browser tab can sleep, so the Library (and the account, for the Streak, #23) also reloads when the channel rejoins, when the tab becomes visible after ≥5 s hidden, and on the browser's `online` event. While offline, a "You're offline" banner shows and `isOnline` is false; actions are disabled because the web has no offline queue (ADR-0027). Signing out removes the channel and closes the socket.
 
@@ -284,3 +292,4 @@ Root gate: `Main` renders only when `session !== null` **AND** `onboardingStore.
 | 2.4 | 2026-12-02 | Many Saves at once and keyboard shortcuts on the web (§3.10, #22). |
 | 2.5 | 2026-12-02 | The Streak on the web, `streak_new_day`, compact header on small screens (§3.11, §4, §9, #23). |
 | 2.6 | 2026-12-02 | Signing up and onboarding on the web, and the phone app banner (§3.12, #24). |
+| 2.7 | 2026-12-03 | Account data syncs live between the apps: plan, Streak, name, photo, reminders, Digest, analytics opt-out (§4, #26). |

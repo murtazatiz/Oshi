@@ -13,6 +13,13 @@
  *   saves DELETE                → removeSave (nightly purge)
  *   categories INSERT/UPDATE/DELETE → applyCategoryChange / removeCategory,
  *                                  then a debounced category refresh
+ *   users UPDATE (own row)      → a debounced authStore.refreshProfile (#26)
+ *
+ * The account row changes when either app changes the plan, Streak, name,
+ * photo, reminders, Morning Digest or analytics choice (Account data). The
+ * row isn't used as it comes: GET /users/me works out what the app shows (a
+ * lapsed Streak, a pending deletion), so the profile is re-read instead.
+ * Device preferences (theme, sort) stay on the phone and never come here.
  *
  * Row-level security means Supabase only sends a person their own rows. The
  * user_id filter on inserts and updates saves Supabase that check per event.
@@ -20,12 +27,13 @@
  * is ignored. Category counts are re-read from the API (debounced) whenever a
  * change moves them, rather than recomputed here.
  *
- * The publication must include saves and categories:
+ * The publication must include saves, categories and users:
  * backend/prisma/manual-migrations/20261202_realtime_sync.sql (ADR-0020).
  */
 import type { RealtimeChannel, RealtimePostgresChangesPayload } from '@supabase/supabase-js';
 
 import { supabase } from './supabase';
+import { useAuthStore } from '../store/authStore';
 import { useSavesStore } from '../store/savesStore';
 import type { CategoryData } from '../store/savesStore';
 import type { SaveData } from '../components/OshiCard';
@@ -66,11 +74,14 @@ export interface CategoryRow {
 
 /** Bursts (a bulk action, a Category delete moving many Saves) end in one count refresh. */
 const COUNT_REFRESH_DEBOUNCE_MS = 600;
+/** A burst of account writes (a Save, then its Streak) ends in one profile read. */
+const PROFILE_REFRESH_DEBOUNCE_MS = 600;
 
 let channel: RealtimeChannel | null = null;
 /** Set once the channel first joins; a later join is a reconnect that may have missed events. */
 let hasJoined = false;
 let countRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+let profileRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 
 function scheduleCountRefresh(): void {
   if (countRefreshTimer) clearTimeout(countRefreshTimer);
@@ -78,6 +89,14 @@ function scheduleCountRefresh(): void {
     countRefreshTimer = null;
     void useSavesStore.getState().fetchCategories();
   }, COUNT_REFRESH_DEBOUNCE_MS);
+}
+
+function scheduleProfileRefresh(): void {
+  if (profileRefreshTimer) clearTimeout(profileRefreshTimer);
+  profileRefreshTimer = setTimeout(() => {
+    profileRefreshTimer = null;
+    void useAuthStore.getState().refreshProfile();
+  }, PROFILE_REFRESH_DEBOUNCE_MS);
 }
 
 /** True when the row's id is present (Realtime sends `{}` for an empty old record). */
@@ -199,6 +218,7 @@ export function subscribeToLiveUpdates(userId: string): void {
     .on<CategoryRow>('postgres_changes', { event: 'INSERT', schema: 'public', table: 'categories', filter: ownRows }, onCategoryChange)
     .on<CategoryRow>('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'categories', filter: ownRows }, onCategoryChange)
     .on<CategoryRow>('postgres_changes', { event: 'DELETE', schema: 'public', table: 'categories' }, onCategoryChange)
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'users', filter: `id=eq.${userId}` }, scheduleProfileRefresh)
     .subscribe((status) => {
       if (status !== 'SUBSCRIBED') return;
       if (!hasJoined) {
@@ -210,6 +230,7 @@ export function subscribeToLiveUpdates(userId: string): void {
       const store = useSavesStore.getState();
       void store.fetchSaves({ refresh: true });
       void store.fetchCategories();
+      void useAuthStore.getState().refreshProfile();
     });
 }
 
@@ -219,6 +240,10 @@ export function unsubscribeFromLiveUpdates(): void {
   if (countRefreshTimer) {
     clearTimeout(countRefreshTimer);
     countRefreshTimer = null;
+  }
+  if (profileRefreshTimer) {
+    clearTimeout(profileRefreshTimer);
+    profileRefreshTimer = null;
   }
   if (channel) {
     void supabase.removeChannel(channel);

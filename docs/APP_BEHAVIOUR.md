@@ -215,7 +215,7 @@ Subscribed while HomeScreen is mounted and a user session exists; idempotent res
 - Rate limits: global limiter + tighter per-route (e.g. 60/min/user on POST /saves). RevenueCat webhook authenticates via the `REVENUECAT_WEBHOOK_AUTH_HEADER` shared secret.
 - RLS is enabled on every Supabase table.
 - Every sign-in path (email, Apple, Google OAuth, session restore) loads the profile through one `authStore.fetchProfile()`. Token refreshes keep the loaded profile for the same account; they used to reset the plan to `'trial'` (FIX-20261124-03).
-- **Signing out:** the web's **Sign out**, and its sign-out after a failed token refresh, end only that browser's session (Supabase `signOut({ scope: 'local' })`), so the phone stays signed in. Deleting the account signs out every device (`scope: 'global'`). The phone's sign-out still uses Supabase's default, `global`, which also signs the web app out.
+- **Signing out:** in both apps, **Sign out**, the sign-out after a failed token refresh, and **Keep it deleted and sign out** end only that device's session (Supabase `signOut({ scope: 'local' })`), so the other app stays signed in. Deleting the account, from either app, signs out every device (`scope: 'global'`), the other app included. Both apps take the choice explicitly: the phone's `authStore.signOut({ everywhere })` and the web's `signOutOfWeb({ everywhere })`; Supabase's own default, `global`, is never relied on. (Until 2026-12-03 the phone's sign-out used that default and also signed the web app out.)
 - **Account restore (PRD §3.7.5):** if the signed-in account is pending deletion (`/users/me` → `account_deleted_at`), a root-level prompt offers "Restore my account" (`POST /users/me/restore`) or "Keep it deleted and sign out". After 30 days the purge removes the account.
 
 ## 7. Navigation gate & deep links
@@ -284,3 +284,4 @@ Root gate: `Main` renders only when `session !== null` **AND** `onboardingStore.
 | 2.4 | 2026-12-02 | Many Saves at once and keyboard shortcuts on the web (§3.10, #22). |
 | 2.5 | 2026-12-02 | The Streak on the web, `streak_new_day`, compact header on small screens (§3.11, §4, §9, #23). |
 | 2.6 | 2026-12-02 | Signing up and onboarding on the web, and the phone app banner (§3.12, #24). |
+| 2.7 | 2026-12-03 | The phone's sign-out ends only its own session; deleting the account still signs out every device (§6). |

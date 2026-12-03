@@ -8,6 +8,13 @@
  *   saves UPDATE with deleted_at set, or DELETE   → removeSave
  *   categories UPDATE → applyCategoryChange; DELETE → removeCategory
  *   anything that moves a count → one debounced GET /categories
+ *   users UPDATE (this person's own row) → one debounced GET /users/me (#26)
+ *
+ * The account row changes when either app changes the plan, Streak, name,
+ * photo, reminders, Morning Digest or analytics choice. The row itself isn't
+ * used: GET /users/me works out what the apps show (a lapsed Streak, the
+ * plan's banners), so the account is re-read instead. Device preferences
+ * (theme, view, sort) live in this browser and never come through here.
  *
  * A browser tab can sleep or lose its connection, and Realtime doesn't replay
  * what it missed. So the Library reloads when the channel rejoins, when the
@@ -54,6 +61,8 @@ interface CategoryRow {
 }
 
 const COUNT_REFRESH_DEBOUNCE_MS = 600;
+/** A burst of account writes (a Save, then its Streak) ends in one profile load. */
+const PROFILE_REFRESH_DEBOUNCE_MS = 600;
 /** A tab that was hidden for less than this was connected throughout; skip the reload. */
 const VISIBLE_RELOAD_AFTER_MS = 5_000;
 
@@ -110,6 +119,7 @@ export function startLiveUpdates(userId: string): () => void {
   const supabase = getSupabase();
   const store = useLibraryStore.getState;
   let countTimer: ReturnType<typeof setTimeout> | null = null;
+  let profileTimer: ReturnType<typeof setTimeout> | null = null;
   let hasJoined = false;
   let hiddenSince: number | null = null;
 
@@ -119,6 +129,14 @@ export function startLiveUpdates(userId: string): () => void {
       countTimer = null;
       void store().refreshCategories();
     }, COUNT_REFRESH_DEBOUNCE_MS);
+  }
+
+  function scheduleProfileRefresh(): void {
+    if (profileTimer) clearTimeout(profileTimer);
+    profileTimer = setTimeout(() => {
+      profileTimer = null;
+      void store().loadProfile();
+    }, PROFILE_REFRESH_DEBOUNCE_MS);
   }
 
   function catchUp(): void {
@@ -191,6 +209,7 @@ export function startLiveUpdates(userId: string): () => void {
     .on<CategoryRow>('postgres_changes', { event: 'INSERT', schema: 'public', table: 'categories', filter: ownRows }, onCategoryChange)
     .on<CategoryRow>('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'categories', filter: ownRows }, onCategoryChange)
     .on<CategoryRow>('postgres_changes', { event: 'DELETE', schema: 'public', table: 'categories' }, onCategoryChange)
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'users', filter: `id=eq.${userId}` }, scheduleProfileRefresh)
     .subscribe((status) => {
       if (status !== 'SUBSCRIBED') return;
       // The first join follows the initial load; a later one is a reconnect
@@ -223,6 +242,7 @@ export function startLiveUpdates(userId: string): () => void {
 
   return () => {
     if (countTimer) clearTimeout(countTimer);
+    if (profileTimer) clearTimeout(profileTimer);
     document.removeEventListener('visibilitychange', onVisibilityChange);
     window.removeEventListener('online', onOnline);
     window.removeEventListener('offline', onOffline);

@@ -238,6 +238,13 @@ is exported for navigating outside the React tree.
   insert/update/delete on the person's `saves` and `categories` and routes it
   into `savesStore.upsertSave` / `removeSave` / `applyCategoryChange` /
   `removeCategory`. `updateSave` is for local partial edits.
+- The same channel hears UPDATEs to the person's own `users` row and calls
+  `authStore.refreshProfile()` (debounced; it re-reads `GET /users/me`, never
+  maps the row), so Account data changed in the web app (plan, Streak, name,
+  photo, reminders, Digest, analytics opt-out) shows live (#26). This phone's
+  own account edits go through `authStore.applyProfileChanges`, so an older
+  read can't undo them. Screens with a form (Profile, ReminderSettings) follow
+  the account unless something unsaved is on screen.
 - Stores export `useShallow`-wrapped selector hooks (`useSaves`,
   `useSavesActions`, etc.) — prefer these over subscribing to the whole store.
 
@@ -343,6 +350,9 @@ offline queue.
   It also reloads when the channel rejoins, when the tab becomes visible after
   ≥5s hidden, and when the browser comes back online. Offline, `isOnline` is
   false: a banner shows, and actions must be disabled. There's no offline queue.
+  A `users` UPDATE on the person's own row re-reads the profile (debounced
+  `loadProfile`, #26); Settings keeps drafts separate from `profile`, so a
+  change from the phone shows unless something is typed.
 - **Look:** `theme/tokens.css` is the only place colours/type/spacing live (a
   stand-in copied from the phone; a full UI overhaul is planned). Components
   use CSS Modules and only these variables.

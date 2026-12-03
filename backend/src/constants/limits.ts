@@ -1,5 +1,6 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// Free-plan limits — PRD §8.1. Pro and trial users bypass both.
+// Free-plan limits — PRD §8.1. Accounts with Pro bypass both: Pro, Trial, and
+// a cancelled Pro until subscription_expires_at (services/planAccess.ts).
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Saves per calendar month (counter reset on the 1st by cron). */

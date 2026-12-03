@@ -3,7 +3,7 @@
 > The regression catalogue. **Before merging any feature, run the sections it touches; before any release, run every P0.**
 > When you add a feature, add its cases here in the same PR — a feature without cases is untested by definition.
 >
-> **Doc version:** 1.0 · **Created:** 2026-09-18 17:33 UTC · **Last updated:** 2026-12-02 (sign-up and onboarding on the web, #24) · **App/Backend:** 1.0.0
+> **Doc version:** 1.0 · **Created:** 2026-09-18 17:33 UTC · **Last updated:** 2026-12-03 (cancelled Pro keeps Pro until it ends) · **App/Backend:** 1.0.0
 
 ## How to run
 
@@ -163,7 +163,8 @@ Status legend for cases themselves: *Active* unless marked **Retired** (IDs are 
 | TC-SUB-07 | P1 | app | Subscription settings screen | Open `oshi://settings/subscription` (or tap a trial-expiry push) as free, trial, pro, and cancelled users | Real screen (no placeholder): shows the current plan; free/trial/cancelled get an upgrade button → paywall; pro/cancelled get **Manage subscription** → the App Store / Play Store subscriptions page; Restore purchases works for all |
 | TC-SUB-02 | P0 | api | Webhook auth | POST `/subscriptions/webhook` without / with wrong / with correct `REVENUECAT_WEBHOOK_AUTH_HEADER` | Unauthorized rejected; correct secret updates `subscription_status` per event |
 | TC-SUB-03 | P1 | e2e | Upgrade unlocks | Complete a (sandbox) purchase | Status → pro; saves beyond 20 succeed; new AI jobs route to the priority queue (observe faster completion) |
-| TC-SUB-04 | P1 | e2e | Downgrade preserves | Expire/cancel to free with >20 saves and >3 categories | Everything remains visible/usable; only **new** saves/categories beyond limits are blocked |
+| TC-SUB-04 | P1 | e2e | Downgrade preserves | Expire to free (or cancel and let the end date pass, TC-SUB-11) with >20 saves and >3 categories | Everything remains visible/usable; only **new** saves/categories beyond limits are blocked |
+| TC-SUB-11 | P0 | e2e | Cancelled Pro keeps Pro until it ends (PRD §3.7.4) | Account with 20 saves this month and 4 custom Categories. Send a RevenueCat sandbox CANCELLATION with `expiration_at_ms` in the future (or in Supabase: `subscription_status = 'cancelled'`, `subscription_expires_at = now() + interval '1 day'`). Save a 21st link on the phone and on the web; add a 5th Category; turn on Morning Digest; give a Category its own reminder time. Open phone Settings, Profile and Subscription, and web Settings. Then set `subscription_expires_at` to a minute ago **without** sending EXPIRATION, reload, and repeat. Finally send EXPIRATION | While the date is in the future: every action works (no paywall, 201/200), AI jobs go to the priority queue, the phone shows "Pro (cancelled)", the ✦ PRO badge, ∞ monthly limit and "Pro stays active until <date>, then you move to Free."; the web shows "Pro (cancelled)", "Pro until <date>", the Pro badge, unlocked Pro controls and tags, no Free meters and no free-plan banner; the Morning Digest and the Category's own reminder arrive. Once the date has passed (status still `cancelled`): the 21st save gets 403 `SAVE_LIMIT_REACHED` and the paywall; with >3 custom Categories saves get `CATEGORY_LIMIT_REACHED`; Morning Digest and Category times are refused (403) and no longer sent; both apps show the Free plan (web meters, free-plan banner via `downgrade_banner_due`). After EXPIRATION nothing changes on screen. All saves and Categories stay visible throughout |
 
 ## 12 · Engagement & streaks
 
@@ -308,7 +309,7 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 | Import 8 | 3 | J7 |
 | Offline 9 | 4 | J3 |
 | Notifications 10 | 10 | J4 |
-| Subscription 11 | 10 | J9 |
+| Subscription 11 | 11 | J9 |
 | Engagement 12 | 4 | J11 |
 | Security 13 | 6 | — |
 | Deep links 14 | 1 | J4, J12 |
@@ -318,7 +319,7 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 | Web app 18 | 53 | — |
 | Sync 19 | 9 | — |
 
-**Total: 162 cases (P0: 60 · P1: 91 · P2: 11 — plus the P0 gate, so 61 P0 rows in all).**
+**Total: 163 cases (P0: 61 · P1: 91 · P2: 11 — plus the P0 gate, so 62 P0 rows in all).**
 
 > Paywall wiring landed 2026-11-23 (FIX-20261123-01); TC-SUB-01 is no longer known-blocked.
 >
@@ -330,6 +331,7 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 |-------------|------------|--------|
 | 1.0 | 2026-09-18 17:33 | Initial catalogue: 64 cases across 15 areas. |
 | 1.1 | 2026-09-18 18:30 | +4 regression cases for the wave-2 fixes (AUTH-07, LIB-09, SORT-05, CAT-05); AUTH-01/03, ACT-03, NOTIF-03 sharpened; paywall known-blocked note. |
+| 2.9 | 2026-12-03 | +SUB-11: a cancelled Pro keeps Pro on the server, phone and web until `subscription_expires_at`, then gets the Free plan even before EXPIRATION arrives; SUB-04 reworded to match. |
 | 2.8 | 2026-12-02 | WEB-50…53: web sign-up through onboarding to the phone, who sees onboarding, sign-up checks, the phone app banner (#24); AUTH-11 can start from the web sign-up. |
 | 2.7 | 2026-12-02 | WEB-46…49: one Streak across both apps, the milestone celebration, the Streak staying current and in Settings, the header on small screens (#23); ENG-02 checks `streak_new_day`. |
 | 2.6 | 2026-12-02 | WEB-41…45: bulk actions with undo, ticking and Select all, keyboard shortcuts, and the `POST /saves/bulk` rules (#22). |

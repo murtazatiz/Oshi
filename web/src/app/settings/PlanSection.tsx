@@ -3,7 +3,7 @@
 import { useId } from 'react';
 import { customCategoryCount } from '@/lib/categoryRules';
 import { hasProFeatures } from '@/lib/libraryStore';
-import { freeUsage, nextMonthlyReset, PLAN_COPY, planStatusLine } from '@/lib/plan';
+import { effectivePlan, freeUsage, nextMonthlyReset, PLAN_COPY, planStatusLine } from '@/lib/plan';
 import type { Category, Profile } from '@/lib/types';
 import styles from './settings.module.css';
 
@@ -18,9 +18,11 @@ const NEXT_STEP: Record<Profile['subscription_status'], string> = {
 /** The plan summary (#18): the phone's words, Trial days left, and Free plan usage. */
 export function PlanSection({ profile, categories }: { profile: Profile; categories: Category[] }) {
   const ids = useId();
-  const plan = PLAN_COPY[profile.subscription_status];
+  // A cancelled Pro whose time is up reads as Free, with the Free plan's meters.
+  const status = effectivePlan(profile);
+  const plan = PLAN_COPY[status];
   const statusLine = planStatusLine(profile);
-  const isFree = !hasProFeatures(profile) && profile.subscription_status !== 'cancelled';
+  const isFree = status === 'free';
   const usage = freeUsage(profile, customCategoryCount(categories));
 
   return (
@@ -52,7 +54,7 @@ export function PlanSection({ profile, categories }: { profile: Profile; categor
         </div>
       )}
 
-      <p className={styles.hint}>{NEXT_STEP[profile.subscription_status]}</p>
+      <p className={styles.hint}>{NEXT_STEP[status]}</p>
     </section>
   );
 }

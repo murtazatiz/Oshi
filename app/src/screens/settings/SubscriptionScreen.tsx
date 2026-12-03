@@ -23,17 +23,26 @@ import { useTheme } from '../../theme/ThemeContext';
 import { useAuthStore } from '../../store/authStore';
 import { useSubscriptionStore } from '../../store/subscriptionStore';
 import { openPaywall } from '../../services/paywall';
+import { effectivePlan, PLAN_NAMES } from '../../utils/plan';
 import type { AuthUser } from '../../store/authStore';
 
-const PLAN_COPY: Record<AuthUser['subscriptionStatus'], { name: string; detail: string }> = {
-  pro: { name: 'Oshi Pro', detail: 'Unlimited saves and categories, priority AI processing.' },
-  trial: { name: 'Pro Trial', detail: 'You have every Pro feature until your 7-day trial ends.' },
-  cancelled: {
-    name: 'Pro (cancelled)',
-    detail: 'Pro stays active until the end of your billing period, then you move to Free.',
-  },
-  free: { name: 'Free', detail: '20 saves a month and 3 custom categories.' },
+const PLAN_DETAIL: Record<AuthUser['subscriptionStatus'], string> = {
+  pro: 'Unlimited saves and categories, priority AI processing.',
+  trial: 'You have every Pro feature until your 7-day trial ends.',
+  cancelled: 'Pro stays active until the end of your billing period, then you move to Free.',
+  free: '20 saves a month and 3 custom categories.',
 };
+
+/** The cancelled line with its real end date, when the server sent one. */
+function planDetail(status: AuthUser['subscriptionStatus'], expiresAt: string | undefined): string {
+  if (status !== 'cancelled' || !expiresAt) return PLAN_DETAIL[status];
+  const endDay = new Date(expiresAt).toLocaleDateString(undefined, {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+  return `Pro stays active until ${endDay}, then you move to Free.`;
+}
 
 const MANAGE_SUBSCRIPTION_URL = Platform.select({
   ios: 'https://apps.apple.com/account/subscriptions',
@@ -45,11 +54,13 @@ export default function SubscriptionScreen(): React.JSX.Element {
   const { colors, theme } = useTheme();
   const { spacing, borderRadius } = theme;
 
-  const status = useAuthStore((s) => s.user?.subscriptionStatus ?? 'free');
+  // A cancelled Pro whose time is up reads as Free (utils/plan.ts)
+  const status = useAuthStore((s) => effectivePlan(s.user));
+  const expiresAt = useAuthStore((s) => s.user?.subscriptionExpiresAt);
   const restore = useSubscriptionStore((s) => s.restore);
   const isLoading = useSubscriptionStore((s) => s.isLoading);
 
-  const plan = PLAN_COPY[status];
+  const plan = { name: PLAN_NAMES[status], detail: planDetail(status, expiresAt) };
   const canUpgrade = status === 'free' || status === 'cancelled' || status === 'trial';
   const hasStoreSubscription = status === 'pro' || status === 'cancelled';
 

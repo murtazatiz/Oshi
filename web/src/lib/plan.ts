@@ -1,9 +1,37 @@
 /**
- * The plan summary in Settings (#18), worded as the phone's Subscription
- * screen words it (app/src/screens/settings/SubscriptionScreen.tsx).
+ * Who has Pro, and the plan summary in Settings (#18), worded as the phone's
+ * Subscription screen words it (app/src/screens/settings/SubscriptionScreen.tsx).
  */
 import { FREE_CUSTOM_CATEGORY_LIMIT, FREE_MONTHLY_SAVE_LIMIT } from './limits';
 import type { Profile, SubscriptionStatus } from './types';
+
+type PlanFields = Pick<Profile, 'subscription_status' | 'subscription_expires_at'>;
+
+/**
+ * Whether the account has Pro right now. Same rule as the server's
+ * hasProAccess (backend/src/services/planAccess.ts) and the phone's
+ * (app/src/utils/plan.ts); change all three together. 'pro' and 'trial' have
+ * Pro; 'cancelled' keeps it until subscription_expires_at, the end of the
+ * period already paid for (PRD §3.7.4).
+ */
+export function hasProAccess(profile: PlanFields | null | undefined, now: Date = new Date()): boolean {
+  if (!profile) return false;
+  switch (profile.subscription_status) {
+    case 'pro':
+    case 'trial':
+      return true;
+    case 'cancelled':
+      return !!profile.subscription_expires_at && new Date(profile.subscription_expires_at).getTime() > now.getTime();
+    case 'free':
+      return false;
+  }
+}
+
+/** The plan to show: a cancelled Pro whose time is up reads as Free, before the server catches up. */
+export function effectivePlan(profile: PlanFields, now: Date = new Date()): SubscriptionStatus {
+  if (profile.subscription_status === 'cancelled' && !hasProAccess(profile, now)) return 'free';
+  return profile.subscription_status;
+}
 
 /** Same words as the phone. */
 export const PLAN_COPY: Record<SubscriptionStatus, { name: string; detail: string }> = {
@@ -38,7 +66,7 @@ export function formatDate(iso: string | Date): string {
 
 /** The line under the plan's name that changes with time. */
 export function planStatusLine(profile: Profile, now: Date = new Date()): string | null {
-  switch (profile.subscription_status) {
+  switch (effectivePlan(profile, now)) {
     case 'trial': {
       const endsAt = trialEndsAt(profile);
       if (!endsAt) return null;

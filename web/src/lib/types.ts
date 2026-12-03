@@ -50,7 +50,7 @@ export interface ListCategoriesResponse {
   categories: Category[];
 }
 
-/** 'cancelled' keeps access until expiry on the phone stores, but the server treats only pro and trial as Pro. */
+/** 'cancelled' keeps Pro until subscription_expires_at (PRD §3.7.4); read the plan with lib/plan.ts hasProAccess. */
 export type SubscriptionStatus = 'free' | 'trial' | 'pro' | 'cancelled';
 
 /** Days as the server stores them in reminder_days. */

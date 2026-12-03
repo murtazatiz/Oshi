@@ -39,6 +39,7 @@ import { openPaywall } from '../../services/paywall';
 import { ReminderSettings } from '../../components/ReminderSettings';
 import { TimePicker } from '../../components/TimePicker';
 import { formatUtcTimetzLocal, localToUtcTimetz, utcTimetzToLocal } from '../../utils/reminderTime';
+import { effectivePlan, hasProAccess, PLAN_NAMES } from '../../utils/plan';
 import { useSavesActions, useSavesStore, type CategoryData } from '../../store/savesStore';
 import analytics, { optOutAnalytics, optInAnalytics, isOptedOut } from '../../services/analytics';
 
@@ -275,7 +276,7 @@ export default function SettingsScreen(): React.JSX.Element {
 
   const user = useAuthStore((s) => s.user);
   const signOut = useAuthStore((s) => s.signOut);
-  const isPro = user?.subscriptionStatus === 'pro' || user?.subscriptionStatus === 'trial';
+  const isPro = hasProAccess(user);
 
 
   // ── Category state ────────────────────────────────────────────────────────
@@ -575,9 +576,7 @@ export default function SettingsScreen(): React.JSX.Element {
             label="Current Plan"
             right={
               <Text style={[styles.rightLabel, { color: colors.textSecondary }]}>
-                {user?.subscriptionStatus === 'pro' ? 'Oshi Pro' :
-                 user?.subscriptionStatus === 'trial' ? 'Pro Trial' :
-                 user?.subscriptionStatus === 'cancelled' ? 'Cancelled' : 'Free'}
+                {PLAN_NAMES[effectivePlan(user)]}
               </Text>
             }
             isLast={isPro}

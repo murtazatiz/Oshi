@@ -5,6 +5,7 @@ import { requireAuth } from '../middleware/auth';
 import { supabaseAdmin } from '../middleware/auth';
 import { AppError, Errors } from '../middleware/errorHandler';
 import { purgeDate } from '../services/purgeService';
+import { hasProAccess } from '../services/planAccess';
 import { accountFromAuthUser, provisionUser } from '../services/userProvisioning';
 import { displayedStreak, isValidTimeZone } from '../services/streakService';
 import { prisma } from '../lib/prisma';
@@ -172,7 +173,10 @@ const getMeSelect = {
 //     post-trial free state has its own banner below.) The app snoozes it.
 //
 //   downgrade_banner_due (PRD §3.7.4):
-//     true on the free plan — after a trial ends or a subscription expires.
+//     true on the free plan — after a trial ends or a subscription expires
+//     (hasProAccess false: 'free', or 'cancelled' past subscription_expires_at
+//     before the EXPIRATION webhook lands). Never while a cancelled Pro is
+//     still inside its paid period.
 //     App renders "You're on the free plan — some features are limited",
 //     dismissible once per session.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -247,7 +251,7 @@ router.get(
         response.upsell_banner_due = true;
       }
 
-      if (user.subscriptionStatus === 'free') {
+      if (!hasProAccess(user)) {
         response.downgrade_banner_due = true;
       }
 

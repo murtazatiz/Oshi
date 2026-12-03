@@ -18,6 +18,7 @@ import { apiClient } from '../services/apiClient';
 import { openPaywall } from '../services/paywall';
 import analytics from '../services/analytics';
 import { localToUtcTimetz, utcTimetzToLocal } from '../utils/reminderTime';
+import { hasProAccess } from '../utils/plan';
 import { TimePicker } from './TimePicker';
 
 type ReminderDay = 0 | 1 | 2 | 3 | 4 | 5 | 6; // 0=Sun
@@ -33,9 +34,7 @@ const DEFAULT_DAYS: ReminderDay[] = [0, 1, 2, 3, 4, 5, 6];
 
 export function ReminderSettings(): React.JSX.Element {
   const { colors, theme } = useTheme();
-  const isPro = useAuthStore(
-    (s) => s.user?.subscriptionStatus === 'pro' || s.user?.subscriptionStatus === 'trial',
-  );
+  const isPro = useAuthStore((s) => hasProAccess(s.user));
 
   // ── Reminder state ────────────────────────────────────────────────────────
   const [reminderHour, setReminderHour] = useState(19);

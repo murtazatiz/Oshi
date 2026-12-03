@@ -127,13 +127,14 @@ Handled events and actions:
 RevenueCat Event	Oshi Action
 INITIAL_PURCHASE	Set status='pro', subscription_expires_at from event
 RENEWAL	Update subscription_expires_at
-CANCELLATION	Status stays 'pro' until expires_at. Set cancelled flag.
+CANCELLATION	Set status='cancelled', subscription_expires_at from event (end of the paid period). The account keeps Pro until then (PRD §3.7.4). [Updated 2026-12-03: was "status stays 'pro', set cancelled flag"; the PRD and the server use status='cancelled']
 EXPIRATION	Set status='free'
 TRIAL_STARTED	Set status='trial', trial_started_at=NOW()
 TRIAL_CONVERTED	Set status='pro'
-TRIAL_CANCELLED	Set status='free' at trial end
+TRIAL_CANCELLED	Set status='cancelled', subscription_expires_at = trial end. Pro until then; EXPIRATION sets 'free'. [Updated 2026-12-03]
 PRODUCT_CHANGE	Update to new product's expires_at
 Response: always return 200 immediately to acknowledge. Process asynchronously if needed.
+Who has Pro (added 2026-12-03): subscription_status 'pro' or 'trial', or 'cancelled' while subscription_expires_at is in the future. Every Pro-only rule (Free limits, priority AI, Morning Digest, Category reminder times, downgrade_banner_due) uses this, and the apps read the plan the same way from GET /users/me's subscription_status and subscription_expires_at.
 7. Engagement Endpoint
 POST /engagement/signal
 Request: { save_id: 'uuid', action: 'opened' | 'skipped' | 'done' }

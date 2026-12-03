@@ -6,6 +6,7 @@ import { prisma } from '../lib/prisma';
 import { invalidateSmartSortCache } from '../services/smartSortService';
 import { slugifyCategoryName } from '../services/notificationService';
 import { FREE_CUSTOM_CATEGORY_LIMIT } from '../constants/limits';
+import { hasProAccess, PLAN_ACCESS_SELECT } from '../services/planAccess';
 import type { Prisma } from '@prisma/client';
 
 const router = Router();
@@ -131,8 +132,8 @@ router.get(
 // ─────────────────────────────────────────────────────────────────────────────
 // POST /categories
 //
-// Free tier limit: 3 active categories max (PRD §8.1, API contract §4).
-// Pro users: unlimited.
+// Free tier limit: 3 custom categories max (PRD §8.1, API contract §4).
+// Pro, Trial and cancelled-but-paid-up users (hasProAccess): unlimited.
 // ─────────────────────────────────────────────────────────────────────────────
 router.post(
   '/',
@@ -150,11 +151,10 @@ router.post(
       // ── Free tier category limit check ────────────────────────────────────
       const user = await prisma.user.findUnique({
         where: { id: userId },
-        select: { subscriptionStatus: true },
+        select: PLAN_ACCESS_SELECT,
       });
 
-      const isPro =
-        user?.subscriptionStatus === 'pro' || user?.subscriptionStatus === 'trial';
+      const isPro = hasProAccess(user);
 
       // PRD §8.1/§8.3: free users get 3 CUSTOM categories on top of the 11
       // seeded defaults — counting all categories would block every free
@@ -236,10 +236,9 @@ router.patch(
       if (typeof reminder_override_time === 'string') {
         const user = await prisma.user.findUnique({
           where: { id: userId },
-          select: { subscriptionStatus: true },
+          select: PLAN_ACCESS_SELECT,
         });
-        const isPro = user?.subscriptionStatus === 'pro' || user?.subscriptionStatus === 'trial';
-        if (!isPro) {
+        if (!hasProAccess(user)) {
           next(Errors.forbidden('Per-category reminder times are an Oshi Pro feature.'));
           return;
         }

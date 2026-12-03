@@ -8,6 +8,7 @@ import {
   getTopUnreadCategory,
   slugifyCategoryName,
 } from '../services/notificationService';
+import { hasProAccess, PLAN_ACCESS_SELECT } from '../services/planAccess';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers
@@ -158,10 +159,9 @@ router.patch(
       if (morning_digest === true) {
         const user = await prisma.user.findUnique({
           where: { id: req.userId },
-          select: { subscriptionStatus: true },
+          select: PLAN_ACCESS_SELECT,
         });
-        const isPro = user?.subscriptionStatus === 'pro' || user?.subscriptionStatus === 'trial';
-        if (!isPro) {
+        if (!hasProAccess(user)) {
           next(Errors.forbidden('Morning Digest is an Oshi Pro feature.'));
           return;
         }

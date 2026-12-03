@@ -8,6 +8,7 @@
  * can't share a name (the AI matches names ignoring case).
  */
 import { FREE_CUSTOM_CATEGORY_LIMIT } from './limits';
+import { hasProAccess } from './plan';
 import type { Category, Profile } from './types';
 
 /** The phone's name box allows 40 characters (the server allows 50). */
@@ -34,11 +35,12 @@ export function customCategoryCount(categories: Pick<Category, 'is_system_defaul
 
 /**
  * How many more Categories the person can make, or null when there's no
- * limit (Pro, Trial) or the plan isn't known yet (the server still checks).
+ * limit (Pro, Trial, cancelled Pro until it ends) or the plan isn't known yet
+ * (the server still checks).
  */
 export function categoriesLeft(categories: Pick<Category, 'is_system_default'>[], profile: Profile | null): number | null {
   if (!profile) return null;
-  if (profile.subscription_status === 'pro' || profile.subscription_status === 'trial') return null;
+  if (hasProAccess(profile)) return null;
   return Math.max(0, FREE_CUSTOM_CATEGORY_LIMIT - customCategoryCount(categories));
 }
 

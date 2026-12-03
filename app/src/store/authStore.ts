@@ -17,6 +17,11 @@ export interface AuthUser {
   displayName: string;
   avatarUrl: string | undefined;
   subscriptionStatus: 'free' | 'trial' | 'pro' | 'cancelled';
+  /**
+   * users.subscription_expires_at (ISO). For 'cancelled' it's when Pro ends;
+   * read the plan through utils/plan.ts hasProAccess, never the status alone.
+   */
+  subscriptionExpiresAt?: string;
   /** The server's last-known Streak (decayed); subscriptionStore holds the live value */
   streakCount: number;
   itemsSavedThisMonth: number;
@@ -147,6 +152,7 @@ async function fetchProfile(): Promise<ProfileResult> {
       display_name: string;
       avatar_url?: string;
       subscription_status: AuthUser['subscriptionStatus'];
+      subscription_expires_at?: string;
       streak_count: number;
       items_saved_this_month: number;
       timezone?: string;
@@ -162,6 +168,7 @@ async function fetchProfile(): Promise<ProfileResult> {
         displayName: d.display_name,
         avatarUrl: d.avatar_url,
         subscriptionStatus: d.subscription_status,
+        ...(d.subscription_expires_at ? { subscriptionExpiresAt: d.subscription_expires_at } : {}),
         streakCount: d.streak_count,
         itemsSavedThisMonth: d.items_saved_this_month,
         ...(d.timezone ? { timezone: d.timezone } : {}),
@@ -205,6 +212,7 @@ function mapUser(supabaseUser: User, profile?: Partial<AuthUser>): AuthUser {
       profile?.avatarUrl ??
       (supabaseUser.user_metadata?.avatar_url as string | undefined),
     subscriptionStatus: profile?.subscriptionStatus ?? 'trial',
+    ...(profile?.subscriptionExpiresAt ? { subscriptionExpiresAt: profile.subscriptionExpiresAt } : {}),
     streakCount: profile?.streakCount ?? 0,
     itemsSavedThisMonth: profile?.itemsSavedThisMonth ?? 0,
     ...(profile?.timezone ? { timezone: profile.timezone } : {}),

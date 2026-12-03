@@ -8,7 +8,7 @@
  *   • Display name: editable inline
  *   • Email: read-only display
  *   • Streak counter with flame icon
- *   • Pro badge when subscription_status = 'pro'
+ *   • Pro badge while the account has Pro (utils/plan.ts hasProAccess)
  *   • Stats: items saved, categories
  */
 import React, { useCallback, useRef, useState } from 'react';
@@ -33,6 +33,7 @@ import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '../../theme/ThemeContext';
 import { useAuthStore } from '../../store/authStore';
 import { useSubscriptionStore } from '../../store/subscriptionStore';
+import { effectivePlan, hasProAccess, PLAN_NAMES } from '../../utils/plan';
 import { apiClient } from '../../services/apiClient';
 import analytics from '../../services/analytics';
 
@@ -187,7 +188,7 @@ export default function ProfileScreen(): React.JSX.Element {
     }
   }
 
-  const isPro = user.subscriptionStatus === 'pro' || user.subscriptionStatus === 'trial';
+  const isPro = hasProAccess(user);
 
   // ─────────────────────────────────────────────────────────────────────────
 
@@ -319,7 +320,7 @@ export default function ProfileScreen(): React.JSX.Element {
             <View style={[styles.statDivider, { backgroundColor: colors.border }]} />
             <View style={styles.statCell}>
               <Text style={[styles.statNumber, { color: colors.accent }]}>
-                {user.subscriptionStatus === 'pro' ? '∞' : '20'}
+                {isPro ? '∞' : '20'}
               </Text>
               <Text style={[styles.statLabel, { color: colors.textMuted }]}>Monthly limit</Text>
             </View>
@@ -332,9 +333,7 @@ export default function ProfileScreen(): React.JSX.Element {
             <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>Plan</Text>
             <View style={styles.fieldValueRow}>
               <Text style={[styles.fieldValue, { color: colors.textPrimary }]}>
-                {user.subscriptionStatus === 'pro' ? 'Oshi Pro' :
-                 user.subscriptionStatus === 'trial' ? 'Pro Trial' :
-                 user.subscriptionStatus === 'cancelled' ? 'Cancelled' : 'Free'}
+                {PLAN_NAMES[effectivePlan(user)]}
               </Text>
               {!isPro && (
                 <TouchableOpacity

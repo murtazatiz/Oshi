@@ -9,6 +9,7 @@ import {
 } from '../services/notificationService';
 import { Sentry } from '../services/sentry';
 import { purgeDeletedSaves, purgeDeletedUsers } from '../services/purgeService';
+import { hasProAccess, proAccessSql, proAccessWhere } from '../services/planAccess';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Module-level task handles — used by stopSchedulers()
@@ -40,6 +41,7 @@ async function getUsersToRemind(
     notification_token: string;
     last_opened_at: Date | null;
     subscription_status: string;
+    subscription_expires_at: Date | null;
   }>
 > {
   console.info(
@@ -53,10 +55,11 @@ async function getUsersToRemind(
       notification_token: string;
       last_opened_at: Date | null;
       subscription_status: string;
+      subscription_expires_at: Date | null;
     }>
   >(
     `
-    SELECT id, notification_token, last_opened_at, subscription_status
+    SELECT id, notification_token, last_opened_at, subscription_status, subscription_expires_at
     FROM   users
     WHERE  notification_permission = 'granted'
       AND  notification_token IS NOT NULL
@@ -80,9 +83,11 @@ async function getUsersToRemind(
 
 /**
  * Pro per-category reminders (PRD §3.7.2) due this minute: categories whose
- * reminder_override_time matches, for Pro/trial users with notifications on,
- * on one of their reminder days. Overrides left behind by a downgrade are
- * ignored (the plan filter), not deleted, so they return on re-upgrade.
+ * reminder_override_time matches, for users with Pro access (hasProAccess:
+ * Pro, Trial, or cancelled but still inside the paid period) with
+ * notifications on, on one of their reminder days. Overrides left behind by a
+ * downgrade are ignored (the plan filter), not deleted, so they return on
+ * re-upgrade.
  */
 async function getCategoryRemindersDue(
   currentHour: number,
@@ -104,7 +109,7 @@ async function getCategoryRemindersDue(
     WHERE  c.reminder_override_time IS NOT NULL
       AND  SPLIT_PART(c.reminder_override_time::text, ':', 1)::int = $1
       AND  SPLIT_PART(c.reminder_override_time::text, ':', 2)::int = $2
-      AND  u.subscription_status IN ('pro', 'trial')
+      AND  ${proAccessSql('u')}
       AND  u.notification_permission = 'granted'
       AND  u.notification_token IS NOT NULL
       AND  u.deleted_at IS NULL
@@ -240,7 +245,10 @@ export function startDailyReminderScheduler(): void {
             notification_token: u.notification_token,
             last_opened_at: u.last_opened_at,
             scope: {
-              excludeOverridden: u.subscription_status === 'pro' || u.subscription_status === 'trial',
+              excludeOverridden: hasProAccess({
+                subscriptionStatus: u.subscription_status,
+                subscriptionExpiresAt: u.subscription_expires_at,
+              }),
             },
           })),
           ...categoryDue.map((c) => ({
@@ -345,7 +353,8 @@ export function startMonthlySaveCountReset(): void {
 // Morning Digest — Pro feature, 8 AM in each user's own timezone (PRD §3.7.2)
 //
 // Runs every minute (timezones with :30/:45 offsets, e.g. India, never hit
-// 08:00 on an hourly UTC tick) and sends to Pro/trial users who turned the
+// 08:00 on an hourly UTC tick) and sends to users with Pro access
+// (hasProAccess — cancelled Pro counts until it expires) who turned the
 // digest on and whose local clock reads 08:00. "Yesterday" is the user's
 // local calendar day. Users who saved nothing yesterday get no push.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -407,9 +416,9 @@ export function startMorningDigestScheduler(): void {
         const candidates = await prisma.user.findMany({
           where: {
             morningDigest: true,
-            subscriptionStatus: { in: ['pro', 'trial'] },
             notificationToken: { not: null },
             deletedAt: null,
+            AND: [proAccessWhere(now)],
           },
           select: { id: true, timezone: true, notificationToken: true },
         });

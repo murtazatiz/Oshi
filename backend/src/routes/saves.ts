@@ -11,6 +11,7 @@ import {
 } from '../services/smartSortService';
 import { detectPlatform } from '../services/platform';
 import { FREE_CUSTOM_CATEGORY_LIMIT, FREE_MONTHLY_SAVE_LIMIT } from '../constants/limits';
+import { hasProAccess, PLAN_ACCESS_SELECT } from '../services/planAccess';
 import type { Prisma } from '@prisma/client';
 
 const router = Router();
@@ -337,7 +338,7 @@ router.post(
       const user = await prisma.user.findUnique({
         where: { id: userId },
         select: {
-          subscriptionStatus: true,
+          ...PLAN_ACCESS_SELECT,
           itemsSavedThisMonth: true,
           deletedAt: true,
         },
@@ -347,8 +348,8 @@ router.post(
         return;
       }
 
-      const isPro =
-        user.subscriptionStatus === 'pro' || user.subscriptionStatus === 'trial';
+      // Pro, Trial, or a cancelled Pro still inside its paid period (§3.7.4)
+      const isPro = hasProAccess(user);
 
       // ── Free tier save limit — PRD §8.1 (20 saves/month) ─────────────────
       if (!isPro && user.itemsSavedThisMonth >= FREE_MONTHLY_SAVE_LIMIT) {
@@ -770,10 +771,9 @@ router.post(
       // Determine queue priority from user's subscription status
       const user = await prisma.user.findUnique({
         where: { id: req.userId },
-        select: { subscriptionStatus: true },
+        select: PLAN_ACCESS_SELECT,
       });
-      const isPro =
-        user?.subscriptionStatus === 'pro' || user?.subscriptionStatus === 'trial';
+      const isPro = hasProAccess(user);
 
       // Reset status so the mobile app reflects the Processing state via Realtime
       await prisma.save.update({

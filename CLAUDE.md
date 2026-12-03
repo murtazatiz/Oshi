@@ -167,7 +167,7 @@ Cron (`cron/scheduler.ts`, all UTC):
 - Per-category reminders (Pro): the same every-minute tick sends a category's
   own reminder at its `reminder_override_time`; Pro users' daily reminder
   then skips categories that have one.
-- Morning Digest: every minute, Pro/trial users with `morning_digest` on whose
+- Morning Digest: every minute, users with Pro (`proAccessWhere`) with `morning_digest` on whose
   local time (`users.timezone`) is 08:00 get a summary of yesterday's saves.
 - Nightly purge: `0 3 * * *` permanently removes soft-deleted saves (>7 days)
   and users (>30 days).
@@ -378,7 +378,13 @@ offline queue.
   categories: rows with `is_system_default = false`; the 11 seeded defaults
   never count (ADR-0019). A free user holding more than 3 (after a downgrade)
   can't add saves until back within it (PRD §3.7.4). Limits live in
-  `backend/src/constants/limits.ts`. Pro/trial bypass all of these.
+  `backend/src/constants/limits.ts`. Accounts with Pro bypass all of these.
+- **Who has Pro** is one rule: `pro`, `trial`, or `cancelled` while
+  `subscription_expires_at` is in the future (PRD §3.7.4). Server checks go
+  through `hasProAccess` / `proAccessWhere` / `proAccessSql`
+  (`backend/src/services/planAccess.ts`); the phone (`utils/plan.ts`) and the
+  web (`lib/plan.ts`, behind `hasProFeatures`) copy it. Never compare
+  `subscription_status` to `'pro'`/`'trial'` directly.
 - New signups get **11 default categories** + `trial_started_at = NOW()`.
 - Save status: `unread` → `done` (sets `done_at`) / `skipped` (sets `skipped_at`);
   reverting to `unread` clears both.

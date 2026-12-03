@@ -42,6 +42,7 @@ import {
   writeViewPreference,
 } from './libraryFilter';
 import { FREE_MONTHLY_SAVE_LIMIT } from './limits';
+import { hasProAccess } from './plan';
 import { parseLocalTime, utcTimetzToLocal } from './reminderTime';
 import { isStreakMilestone } from './streak';
 import type {
@@ -1234,7 +1235,11 @@ export function selectCheckedSaves(
   return selectVisibleSaves(s).filter((sv) => checked.has(sv.id));
 }
 
-/** Pro and Trial accounts see the AI's tags (#14); the same test the server uses. */
+/**
+ * Pro, Trial, and a cancelled Pro still inside its paid period get Pro
+ * features (tags #14, reminders, no Free limits); the same test the server
+ * uses (lib/plan.ts hasProAccess).
+ */
 export function hasProFeatures(profile: Profile | null): boolean {
-  return profile?.subscription_status === 'pro' || profile?.subscription_status === 'trial';
+  return hasProAccess(profile);
 }

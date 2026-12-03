@@ -20,6 +20,17 @@ Entry template:
 
 ---
 
+## 2026-12-03 — Free-plan save limit (on `main`)
+
+### FIX-20261203-01 — Saves sent at the same moment could take a Free account past 20 a month
+- **Area:** backend · **Severity:** bug (PRD §8.1 limit bypass)
+- **Symptom:** A Free account near the limit could end the month above 20 Saves when several saves arrived together, e.g. from the phone and the web app at once, or a batch from the share sheet and the offline queue. In a local run of 20 simultaneous `POST /saves` for an account at 15, between 13 and all 20 went through (counter up to 35); the limit only held when requests happened to be spaced out.
+- **Root cause:** `POST /saves` read `items_saved_this_month`, compared it with `FREE_MONTHLY_SAVE_LIMIT`, and only later added 1 in the `$transaction` with the insert. Every request in the gap read the same old count and passed. CLAUDE.md already described the limit as "enforced atomically"; the code wasn't.
+- **Fix:** The transaction now starts with one conditional `UPDATE`: add 1 to `items_saved_this_month` only where the user is `pro`/`trial` or the count is under 20 (Prisma `updateMany`, which sends exactly that single statement). Postgres locks the user row, so a second request waits and re-checks the new count. No row updated → `SAVE_LIMIT_REACHED` (403) and the transaction rolls back, so no Save is created. Then the insert, in the same transaction. The earlier read stays as a fast path, so the order of checks (limit, then the custom-Category check, then the duplicate check, which returns `200 { duplicate: true }` without counting) is unchanged. (`backend/src/routes/saves.ts`; `docs/APP_BEHAVIOUR.md` rule updated.)
+- **Verified by:** The real `POST /saves` router against local Postgres 16 + Redis (scratch harness, fake Supabase auth). Before the fix: 6 of 15 checks failed. After: all 15 pass. Free at 15 × 20 simultaneous saves gives exactly 5 × `201` + 15 × `403`, counter 20 (5 runs, same result each time, also with a 1- and 2-connection pool). Free at 19 × 10 gives exactly 1. Pro and Trial at 15 × 20 all succeed; at 250 with 8 custom Categories they still succeed. `cancelled` counts as Free. Duplicates are still `200` and not counted. `CATEGORY_LIMIT_REACHED` unchanged. Postgres's statement log shows the single `UPDATE … WHERE id = $2 AND (subscription_status IN (…) OR items_saved_this_month < $5)`. TC-SAVE-08's curl steps were run as written. `cd backend && npm run lint` passes.
+- **Not changed:** Two simultaneous saves of the *same* URL can still both be created, since there's no unique constraint on (`user_id`, `url`). That existed before this fix and isn't a limit bypass (both count).
+- **Commit:** see git log · **Related:** TC-SAVE-08, TC-SAVE-03/04, PRD §8.1
+
 ## 2026-12-02 — Web app planning follow-ups (on `main`)
 
 ### FIX-20261202-01 — The server never knew anyone's time zone, so the Morning Digest came at 08:00 UTC

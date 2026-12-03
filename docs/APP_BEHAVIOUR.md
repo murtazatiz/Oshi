@@ -55,7 +55,7 @@ sequenceDiagram
 ```
 
 Rules encoded there:
-- **Free tier limit**: 20 saves/calendar month, checked against `items_saved_this_month`, incremented **atomically with row creation** in one `$transaction`. Pro/trial bypass. Limit reached → `SAVE_LIMIT_REACHED` error → app shows paywall.
+- **Free tier limit**: 20 saves/calendar month on `items_saved_this_month`. The check and the +1 are **one `UPDATE`** (adds 1 only while Pro/Trial or under 20), in the same `$transaction` as the row insert, so saves sent at the same moment (phone + web) can't go past 20 (FIX-20261203-01). Pro/trial bypass. Limit reached → `SAVE_LIMIT_REACHED` error → app shows paywall.
 - **Duplicate URL** (same user, not deleted): returns `200` with the existing save + `duplicate: true` — clients count it as "skipped", never an error.
 - **Platform** is detected immediately from the hostname (single module `services/platform.ts`; unparseable → `other`) so the card renders a platform badge before AI finishes; the worker re-detects authoritatively during metadata fetch.
 - New saves default to the user's **"Other"** category until AI assigns one.

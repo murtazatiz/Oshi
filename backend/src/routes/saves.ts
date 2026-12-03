@@ -351,6 +351,8 @@ router.post(
         user.subscriptionStatus === 'pro' || user.subscriptionStatus === 'trial';
 
       // ── Free tier save limit — PRD §8.1 (20 saves/month) ─────────────────
+      // Fast path: refuse early, before the duplicate check, as before. Not
+      // the binding check: that's the atomic UPDATE at the insert below.
       if (!isPro && user.itemsSavedThisMonth >= FREE_MONTHLY_SAVE_LIMIT) {
         next(Errors.saveLimitReached());
         return;
@@ -397,9 +399,27 @@ router.post(
         select: { id: true },
       });
 
-      // ── Atomic: create save row + increment monthly counter ───────────────
-      const [newSave] = await prisma.$transaction([
-        prisma.save.create({
+      // ── Atomic: claim a slot in the monthly limit + create the save row ───
+      // The check above is only a fast path. Two requests that arrive together
+      // (phone and web at once) can both read 19 and pass it, so the real
+      // check is here: one UPDATE that adds 1 only while the person is Pro /
+      // Trial or still under the limit. Postgres locks the user row for it,
+      // so the second request waits, re-reads the new count, and matches no
+      // row. Same transaction as the insert: if either fails, neither sticks.
+      const newSave = await prisma.$transaction(async (tx) => {
+        const { count } = await tx.user.updateMany({
+          where: {
+            id: userId,
+            OR: [
+              { subscriptionStatus: { in: ['pro', 'trial'] } },
+              { itemsSavedThisMonth: { lt: FREE_MONTHLY_SAVE_LIMIT } },
+            ],
+          },
+          data: { itemsSavedThisMonth: { increment: 1 } },
+        });
+        if (count !== 1) throw Errors.saveLimitReached();
+
+        return tx.save.create({
           data: {
             userId,
             url,
@@ -411,12 +431,8 @@ router.post(
             tags: [],
           },
           select: saveSelect,
-        }),
-        prisma.user.update({
-          where: { id: userId },
-          data: { itemsSavedThisMonth: { increment: 1 } },
-        }),
-      ]);
+        });
+      });
 
       // ── Enqueue AI processing — Pro users get priority queue (PRD §8.2) ───
       await enqueueAiJob({ saveId: newSave.id, url, platform }, isPro);

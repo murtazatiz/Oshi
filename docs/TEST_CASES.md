@@ -3,7 +3,7 @@
 > The regression catalogue. **Before merging any feature, run the sections it touches; before any release, run every P0.**
 > When you add a feature, add its cases here in the same PR — a feature without cases is untested by definition.
 >
-> **Doc version:** 1.0 · **Created:** 2026-09-18 17:33 UTC · **Last updated:** 2026-12-02 (sign-up and onboarding on the web, #24) · **App/Backend:** 1.0.0
+> **Doc version:** 1.0 · **Created:** 2026-09-18 17:33 UTC · **Last updated:** 2026-12-03 (Free-plan save limit under simultaneous saves, FIX-20261203-01) · **App/Backend:** 1.0.0
 
 ## How to run
 
@@ -57,6 +57,7 @@ Status legend for cases themselves: *Active* unless marked **Retired** (IDs are 
 | TC-SAVE-05 | P1 | api | Invalid body | POST `{"url":"not-a-url"}` and `{}` | `VALIDATION_ERROR` envelope `{error:{code,message,statusCode}}`; no row |
 | TC-SAVE-06 | P1 | api | Platform detection matrix | POST URLs: `youtu.be/x`, `instagram.com/reel/x`, `tiktok.com/@u/video/1`, `x.com/u/status/1`, `linkedin.com/posts/x`, `fb.watch/x`, `spotify.com/track/x` **and** `open.spotify.com/track/x`, `example.com/article` | `platform` = youtube, instagram, tiktok, twitter, linkedin, facebook, **spotify (both)**, web. Both spotify hosts must agree — the route and worker share one detector (FIX-20260918-02) |
 | TC-SAVE-07 | P1 | app | Manual Save URL modal | Open SaveUrl modal, paste a URL, save | Card appears at top instantly (optimistic `addSaveToTop`), category tab badge bumps, then AI fills it in |
+| TC-SAVE-08 | P1 | api | Free limit holds when saves arrive together | In Supabase set a `free` account's `items_saved_this_month` to 15. With that account's JWT in `$T`, send 20 saves at once, each a different URL: `for i in $(seq 1 20); do curl -s -o /dev/null -w '%{http_code}\n' -X POST $API/saves -H "Authorization: $T" -H 'Content-Type: application/json' -d "{\"url\":\"https://example.com/race-$i\"}" & done > codes.txt; wait; grep -c 201 codes.txt; grep -c 403 codes.txt`. Repeat with the account set to `trial`, then `pro` (counter 15 again) | Free: exactly 5 × `201` and 15 × `403` (`SAVE_LIMIT_REACHED`); `items_saved_this_month` is 20, never 21+; exactly 5 new Saves. Trial and Pro: all 20 → `201`, counter 35. Run it a few times: the result never varies. **Regression guard for FIX-20261203-01** (simultaneous saves, e.g. phone and web at once, used to all get through) |
 
 ## 3 · AI pipeline
 
@@ -299,7 +300,7 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 |------|-------|----------|
 | Gate 0 | TC-GATE-01 | all |
 | Auth 1 | 11 | J1, J12, J13 |
-| Saves 2 | 7 | J2 |
+| Saves 2 | 8 | J2 |
 | AI 3 | 5 | J2, J10 |
 | Library 4 | 9 | J5 |
 | Smart sort 5 | 5 | J5 |
@@ -318,7 +319,7 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 | Web app 18 | 53 | — |
 | Sync 19 | 9 | — |
 
-**Total: 162 cases (P0: 60 · P1: 91 · P2: 11 — plus the P0 gate, so 61 P0 rows in all).**
+**Total: 163 cases (P0: 60 · P1: 92 · P2: 11 — plus the P0 gate, so 61 P0 rows in all).**
 
 > Paywall wiring landed 2026-11-23 (FIX-20261123-01); TC-SUB-01 is no longer known-blocked.
 >
@@ -330,6 +331,7 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 |-------------|------------|--------|
 | 1.0 | 2026-09-18 17:33 | Initial catalogue: 64 cases across 15 areas. |
 | 1.1 | 2026-09-18 18:30 | +4 regression cases for the wave-2 fixes (AUTH-07, LIB-09, SORT-05, CAT-05); AUTH-01/03, ACT-03, NOTIF-03 sharpened; paywall known-blocked note. |
+| 2.9 | 2026-12-03 | +SAVE-08: 20 simultaneous saves for a Free account at 15 create exactly 5 (FIX-20261203-01). |
 | 2.8 | 2026-12-02 | WEB-50…53: web sign-up through onboarding to the phone, who sees onboarding, sign-up checks, the phone app banner (#24); AUTH-11 can start from the web sign-up. |
 | 2.7 | 2026-12-02 | WEB-46…49: one Streak across both apps, the milestone celebration, the Streak staying current and in Settings, the header on small screens (#23); ENG-02 checks `streak_new_day`. |
 | 2.6 | 2026-12-02 | WEB-41…45: bulk actions with undo, ticking and Select all, keyboard shortcuts, and the `POST /saves/bulk` rules (#22). |

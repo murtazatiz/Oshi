@@ -20,6 +20,57 @@ Entry template:
 
 ---
 
+## 2026-12-03 — Category name rules everywhere (on `main`)
+
+### FIX-20261203-05 — "Other" could be renamed and two Categories could share a name, breaking the server's lookups
+- **Area:** backend + app + web · **Severity:** correctness-hazard
+- **Symptom:** On the phone (Settings → Categories → Edit) "Other" could be renamed. After that, deleting another Category left its Saves with no Category, new Saves were filed under none, the renamed one could itself be deleted, and the AI lost its fallback. Two Categories could also share a name ignoring case ("Travel", "travel"), so which one the AI picked was arbitrary. Only the web app guarded against either (#17).
+- **Root cause:** The server finds "Other" by its exact name (`POST /saves`, `DELETE /categories/:id`, the AI's fallback) and matches the AI's answer to names ignoring case (`aiService.resolveCategoryId`, where `new Map(...)` keeps the last duplicate), but `POST`/`PATCH /categories` accepted any name.
+- **Fix:** `routes/categories.ts` trims names, refuses a name another of the person's Categories has, ignoring case and spaces (`409 CATEGORY_NAME_TAKEN`, "You already have a Category called “X”."; in POST before the Free limit), and refuses renaming "Other" (`422`). The rules run only when the name changes, so older phone builds, which always send the name, can still change an emoji, and an older duplicate never blocks one. Deleting "Other" now says why too. `OTHER_CATEGORY_NAME` lives in `constants/defaultCategories.ts`. Phone: new `utils/categoryRules.ts` (the web's rules and wording); in Settings, "Other"'s name box is read-only and sends no `name`, and a clash or empty name shows under the box with nothing sent. Web: shows the server's message for `CATEGORY_NAME_TAKEN` (it said "Please try again") and, like the server, checks a name only when it changes.
+- **Verified by:** all three gates. A scratch harness ran the real router and error handler against a fake database: 21 cases (duplicates by case and spaces, another account's name allowed, duplicate vs. Free limit order, "Other" rename/emoji/delete, the old phone's unchanged name, an older duplicate's emoji change), all passing. The SQL below ran against Postgres 16 on scratch data. On-device: TC-CAT-10, TC-CAT-11, TC-CAT-12, TC-WEB-28.
+- **Existing data:** accounts that renamed "Other" before this fix still have no Category by that exact name. Accounts may also already hold duplicates. (From now on the server refuses them, but there's no unique index, so two requests in the same instant could still both get through.) Check in the Supabase SQL editor (read-only, counts only):
+
+  ```sql
+  -- 1. Accounts with no category called exactly "Other"
+  SELECT count(*) AS accounts_without_other
+  FROM users u
+  WHERE NOT EXISTS (SELECT 1 FROM categories c WHERE c.user_id = u.id AND c.name = 'Other');
+
+  -- 2. Accounts where two categories share a name, ignoring case and spaces
+  SELECT count(DISTINCT user_id) AS accounts_with_duplicate_names
+  FROM (SELECT user_id FROM categories GROUP BY user_id, lower(btrim(name)) HAVING count(*) > 1) d;
+  ```
+
+  If (1) isn't 0, this repair puts "Other" back. It is safe to run twice, and is **not** run automatically:
+
+  ```sql
+  BEGIN;
+  -- a) "Other" respelled ("other", " OTHER "): give the oldest such row its exact name back.
+  UPDATE categories SET name = 'Other'
+  WHERE id IN (
+    SELECT DISTINCT ON (user_id) id FROM categories
+    WHERE lower(btrim(name)) = 'other'
+      AND user_id NOT IN (SELECT user_id FROM categories WHERE name = 'Other')
+    ORDER BY user_id, created_at
+  );
+  -- b) No "Other" in any spelling (renamed to something else): add a fresh one at the end.
+  INSERT INTO categories (user_id, name, emoji, sort_order, is_system_default)
+  SELECT u.id, 'Other', '📌', COALESCE(max(c.sort_order) + 1, 0), true
+  FROM users u LEFT JOIN categories c ON c.user_id = u.id
+  WHERE NOT EXISTS (SELECT 1 FROM categories o WHERE o.user_id = u.id AND lower(btrim(o.name)) = 'other')
+  GROUP BY u.id;
+  -- c) Saves left with no category (a Category deleted while "Other" was missing) go to "Other".
+  UPDATE saves s SET category_id = o.id
+  FROM categories o
+  WHERE s.category_id IS NULL AND o.user_id = s.user_id AND o.name = 'Other';
+  COMMIT;
+  ```
+
+  The renamed Category keeps its new name and Saves (a person chose it). Duplicates from (2) are left for the person to rename in either app, which the server allows; until then the AI may pick either one.
+- **Commit:** see git log · **Related:** #17, ADR-0003, TC-CAT-10/11/12
+
+---
+
 ## 2026-12-03 — Daily reminder fixes (on `main`)
 
 ### FIX-20261203-04 — The phone never reported "opened Oshi", so phone use didn't skip a reminder

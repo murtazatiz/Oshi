@@ -41,6 +41,7 @@ import { TimePicker } from '../../components/TimePicker';
 import { formatUtcTimetzLocal, localToUtcTimetz, utcTimetzToLocal } from '../../utils/reminderTime';
 import { effectivePlan, hasProAccess, PLAN_NAMES } from '../../utils/plan';
 import { useSavesActions, useSavesStore, type CategoryData } from '../../store/savesStore';
+import { CATEGORY_NAME_MAX, isOtherCategory, nameProblem } from '../../utils/categoryRules';
 import analytics, { optOutAnalytics, optInAnalytics, isOptedOut, onOptOutChange } from '../../services/analytics';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -61,21 +62,33 @@ const FREE_CUSTOM_CATEGORY_LIMIT = 3;
 
 function CategoryEditModal({
   cat,
+  categories,
   visible,
   isPro,
   onSave,
   onClose,
 }: {
   cat: Category | null;
+  /** Every Category, to refuse a name another one already has */
+  categories: Category[];
   visible: boolean;
   isPro: boolean;
-  /** reminderOverrideTime: a time sets it, null clears it, undefined leaves it unchanged */
-  onSave: (id: string, name: string, emoji: string, reminderOverrideTime: string | null | undefined) => void;
+  /**
+   * name: undefined leaves it unchanged ("Other" never sends one).
+   * reminderOverrideTime: a time sets it, null clears it, undefined leaves it unchanged.
+   */
+  onSave: (
+    id: string,
+    name: string | undefined,
+    emoji: string,
+    reminderOverrideTime: string | null | undefined,
+  ) => void;
   onClose: () => void;
 }): React.JSX.Element {
   const { colors, theme } = useTheme();
   const [name, setName] = useState(cat?.name ?? '');
   const [emoji, setEmoji] = useState(cat?.emoji ?? '📌');
+  const [hasTriedSave, setHasTriedSave] = useState(false);
   // PRD §3.7.2 — Pro per-category reminder time, edited in local time
   const [hasOwnReminder, setHasOwnReminder] = useState(false);
   const [reminderHour, setReminderHour] = useState(19);
@@ -85,6 +98,7 @@ function CategoryEditModal({
     if (!cat) return;
     setName(cat.name);
     setEmoji(cat.emoji ?? '📌');
+    setHasTriedSave(false);
     setHasOwnReminder(cat.reminder_override_time !== undefined);
     if (cat.reminder_override_time) {
       const local = utcTimetzToLocal(cat.reminder_override_time);
@@ -95,6 +109,13 @@ function CategoryEditModal({
 
   if (!cat) return <></>;
 
+  // "Other" keeps its name: the server finds it by name (categoryRules.ts).
+  const isOther = isOtherCategory(cat);
+  const isRenaming = !isOther && name.trim() !== cat.name;
+  const problem = isRenaming ? nameProblem(name, categories, cat.id) : null;
+  // "Give it a name" waits for a try; a clash shows as it's typed (as on the web).
+  const shownProblem = problem && (hasTriedSave || name.trim() !== '') ? problem : null;
+
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={ceStyles.overlay} onPress={onClose}>
@@ -102,23 +123,50 @@ function CategoryEditModal({
           <View style={ceStyles.handleRow}>
             <View style={[ceStyles.handle, { backgroundColor: colors.border }]} />
           </View>
-          <Text style={[ceStyles.title, { color: colors.textPrimary }]}>Edit Category</Text>
+          <Text style={[ceStyles.title, { color: colors.textPrimary }]}>
+            {isOther ? 'Edit “Other”' : 'Edit Category'}
+          </Text>
 
-          <View style={ceStyles.row}>
-            <TextInput
-              value={emoji}
-              onChangeText={setEmoji}
-              style={[ceStyles.emojiInput, { color: colors.textPrimary, borderColor: colors.border }]}
-              maxLength={2}
-            />
-            <TextInput
-              value={name}
-              onChangeText={setName}
-              style={[ceStyles.nameInput, { color: colors.textPrimary, borderColor: colors.border, borderRadius: theme.borderRadius.sm }]}
-              placeholder="Category name"
-              placeholderTextColor={colors.textMuted}
-              maxLength={40}
-            />
+          <View style={ceStyles.nameBlock}>
+            <View style={ceStyles.row}>
+              <TextInput
+                value={emoji}
+                onChangeText={setEmoji}
+                style={[ceStyles.emojiInput, { color: colors.textPrimary, borderColor: colors.border }]}
+                maxLength={2}
+                accessibilityLabel="Emoji"
+              />
+              <TextInput
+                value={name}
+                onChangeText={setName}
+                editable={!isOther}
+                style={[
+                  ceStyles.nameInput,
+                  {
+                    color: isOther ? colors.textMuted : colors.textPrimary,
+                    borderColor: shownProblem ? colors.error : colors.border,
+                    borderRadius: theme.borderRadius.sm,
+                  },
+                  isOther && { backgroundColor: colors.background },
+                ]}
+                placeholder="Category name"
+                placeholderTextColor={colors.textMuted}
+                maxLength={CATEGORY_NAME_MAX}
+                accessibilityLabel="Category name"
+                {...(isOther ? { accessibilityHint: '“Other” keeps its name' } : {})}
+              />
+            </View>
+            {shownProblem && (
+              <Text style={[ceStyles.note, { color: colors.error }]} accessibilityLiveRegion="polite">
+                {shownProblem}
+              </Text>
+            )}
+            {isOther && (
+              <Text style={[ceStyles.note, { color: colors.textMuted }]}>
+                “Other” keeps its name: Oshi puts Saves here when nothing else fits, and a deleted
+                Category’s Saves move here.
+              </Text>
+            )}
           </View>
 
           <View style={[ceStyles.reminderRow, { borderTopColor: colors.border }]}>
@@ -152,16 +200,23 @@ function CategoryEditModal({
 
           <TouchableOpacity
             onPress={() => {
+              setHasTriedSave(true);
+              if (problem) return;
               // Free users leave the field out entirely: setting is Pro-only on
               // the server, and a downgraded user's leftover override is kept
               // (ignored until they re-upgrade) rather than cleared by a rename.
               const override = isPro
                 ? hasOwnReminder ? localToUtcTimetz(reminderHour, reminderMinute) : null
                 : undefined;
-              onSave(cat.id, name.trim(), emoji, override);
+              // Only a changed name is sent; "Other" never sends one.
+              onSave(cat.id, isRenaming ? name.trim() : undefined, emoji, override);
               onClose();
             }}
-            style={[ceStyles.saveBtn, { backgroundColor: colors.accent, borderRadius: theme.borderRadius.sm }]}
+            style={[
+              ceStyles.saveBtn,
+              { backgroundColor: colors.accent, borderRadius: theme.borderRadius.sm },
+              shownProblem !== null && { opacity: 0.5 },
+            ]}
           >
             <Text style={ceStyles.saveBtnText}>Save Changes</Text>
           </TouchableOpacity>
@@ -179,7 +234,9 @@ const ceStyles = StyleSheet.create({
   handleRow: { alignItems: 'center', paddingBottom: 12 },
   handle: { width: 36, height: 4, borderRadius: 2 },
   title: { fontSize: 18, fontWeight: '700', marginBottom: 20 },
-  row: { flexDirection: 'row', gap: 10, marginBottom: 20 },
+  nameBlock: { marginBottom: 20 },
+  row: { flexDirection: 'row', gap: 10 },
+  note: { fontSize: 13, lineHeight: 18, marginTop: 8 },
   emojiInput: { fontSize: 22, width: 52, height: 48, textAlign: 'center', borderWidth: 1, borderRadius: 8 },
   nameInput: { flex: 1, fontSize: 16, height: 48, borderWidth: 1, paddingHorizontal: 12 },
   reminderRow: {
@@ -294,6 +351,11 @@ export default function SettingsScreen(): React.JSX.Element {
   const [catEditVisible, setCatEditVisible] = useState(false);
   const [newCatVisible, setNewCatVisible] = useState(false);
   const [newCatName, setNewCatName] = useState('');
+  const [hasTriedCreate, setHasTriedCreate] = useState(false);
+  const newCatProblem = nameProblem(newCatName, categories, null);
+  // "Give it a name" waits for a try; a clash shows as it's typed (as on the web).
+  const shownNewCatProblem =
+    newCatProblem && (hasTriedCreate || newCatName.trim() !== '') ? newCatProblem : null;
 
   // ── Account deletion state ────────────────────────────────────────────────
   const [deleteStep, setDeleteStep] = useState<'idle' | 'confirm1' | 'confirm2'>('idle');
@@ -332,13 +394,13 @@ export default function SettingsScreen(): React.JSX.Element {
 
   async function saveCategoryEdit(
     id: string,
-    name: string,
+    name: string | undefined,
     emoji: string,
     reminderOverrideTime: string | null | undefined,
   ): Promise<void> {
     try {
       await updateCategory(id, {
-        name,
+        ...(name !== undefined ? { name } : {}),
         emoji,
         ...(reminderOverrideTime !== undefined ? { reminderOverrideTime } : {}),
       });
@@ -349,7 +411,7 @@ export default function SettingsScreen(): React.JSX.Element {
   }
 
   async function handleDeleteCategory(cat: Category): Promise<void> {
-    if (cat.name === 'Other') {
+    if (isOtherCategory(cat)) {
       Alert.alert('Cannot delete', '"Other" is the default category and cannot be deleted.');
       return;
     }
@@ -379,6 +441,7 @@ export default function SettingsScreen(): React.JSX.Element {
       return;
     }
     setNewCatName('');
+    setHasTriedCreate(false);
     setNewCatVisible(true);
   }
 
@@ -459,7 +522,7 @@ export default function SettingsScreen(): React.JSX.Element {
                 : ''}
             </Text>
           </View>
-          {item.name !== 'Other' && (
+          {!isOtherCategory(item) && (
             <TouchableOpacity
               onPress={() => void handleDeleteCategory(item)}
               hitSlop={8}
@@ -629,6 +692,7 @@ export default function SettingsScreen(): React.JSX.Element {
       {/* ── Category edit modal ──────────────────────────────────────── */}
       <CategoryEditModal
         cat={editingCat}
+        categories={categories}
         visible={catEditVisible}
         isPro={isPro}
         onSave={(id, name, emoji, override) => void saveCategoryEdit(id, name, emoji, override)}
@@ -667,12 +731,18 @@ export default function SettingsScreen(): React.JSX.Element {
                   color: colors.textPrimary,
                   backgroundColor: colors.surface,
                   borderWidth: 1,
-                  borderColor: colors.border,
+                  borderColor: shownNewCatProblem ? colors.error : colors.border,
                   borderRadius: 8,
                 }}
-                maxLength={40}
+                maxLength={CATEGORY_NAME_MAX}
+                accessibilityLabel="Category name"
                 autoFocus
               />
+              {shownNewCatProblem && (
+                <Text style={[ceStyles.note, { color: colors.error }]} accessibilityLiveRegion="polite">
+                  {shownNewCatProblem}
+                </Text>
+              )}
               <View style={{ height: 16 }} />
               <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 12 }}>
                 <TouchableOpacity onPress={() => setNewCatVisible(false)}>
@@ -680,8 +750,10 @@ export default function SettingsScreen(): React.JSX.Element {
                 </TouchableOpacity>
                 <TouchableOpacity
                   onPress={async () => {
+                    setHasTriedCreate(true);
+                    // Empty, too long, or a name another Category has: nothing is sent.
+                    if (newCatProblem) return;
                     const name = newCatName.trim();
-                    if (!name) return;
                     try {
                       await createCategory(name, '📌');
                       analytics.settingsCategoryCreated();

@@ -64,7 +64,9 @@ export function CategoryFormDialog(props: CategoryFormDialogProps) {
   const [wasFullWhenOpened] = useState(props.categoriesLeft === 0);
 
   const isAtLimit = isNew && (wasFullWhenOpened || serverLimitMessage !== null);
-  const problem = isOther ? null : nameProblem(name, categories, category?.id ?? null);
+  // Checked only when the name changes, as on the server, so an old duplicate never blocks an emoji change.
+  const isKeepingName = isOther || (!isNew && name.trim() === category.name);
+  const problem = isKeepingName ? null : nameProblem(name, categories, category?.id ?? null);
   // "Give it a name" waits for a try; a clash or a too-long name shows as it's typed.
   const shownProblem = problem && (hasTriedSubmit || name.trim() !== '') ? problem : null;
   const isUnchanged = !isNew && name.trim() === category.name && emoji === (category.emoji || DEFAULT_CATEGORY_EMOJI);

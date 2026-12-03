@@ -260,6 +260,7 @@ Search bar is always visible at the top of the Library. Searching is real-time (
 •	List of all categories in drag-to-reorder order (react-native-draggable-flatlist).
 •	Tap category row to edit: rename, change emoji, change reminder override (Pro).
 •	Swipe left on a category to delete. Confirmation: 'Delete [Category]? All saves in this category will move to Other.'
+•	Names: 'Other' can't be renamed or deleted (only its emoji changes), and two categories can't share a name, ignoring case ('You already have a Category called "X".'). The phone, the web and the server all enforce this. [Added 2026-12-03]
 •	'Add Category' button at bottom. Free: disabled at 3 custom categories (the 11 default categories don't count), shows upgrade prompt. Pro: unlimited. [Updated 2026-11-25 — ADR-0019]
 3.7.4 Subscription Downgrade Behaviour
 •	When RevenueCat webhook signals cancellation: set subscription_status = 'cancelled', subscription_expires_at = end of current billing period.
@@ -481,6 +482,7 @@ FORBIDDEN	403 — Valid JWT but insufficient permissions
 SAVE_LIMIT_REACHED	403 — Free user at 20 save limit
 CATEGORY_LIMIT_REACHED	403 — Free user at 3 category limit
 NOT_FOUND	404 — Resource does not exist or belongs to another user
+CATEGORY_NAME_TAKEN	409 — Another of the user's categories has that name, ignoring case [Added 2026-12-03]
 VALIDATION_ERROR	422 — Invalid request body
 RATE_LIMITED	429 — Too many requests
 INTERNAL_ERROR	500 — Unexpected server error

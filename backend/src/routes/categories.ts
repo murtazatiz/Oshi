@@ -7,6 +7,7 @@ import { invalidateSmartSortCache } from '../services/smartSortService';
 import { slugifyCategoryName } from '../services/notificationService';
 import { FREE_CUSTOM_CATEGORY_LIMIT } from '../constants/limits';
 import { hasProAccess, PLAN_ACCESS_SELECT } from '../services/planAccess';
+import { OTHER_CATEGORY_NAME } from '../constants/defaultCategories';
 import type { Prisma } from '@prisma/client';
 
 const router = Router();
@@ -17,14 +18,18 @@ router.use(requireAuth);
 // Zod schemas
 // ─────────────────────────────────────────────────────────────────────────────
 
+// Names are trimmed before the length check, so "  " is refused and
+// " Travel " is stored (and compared) as "Travel".
+const CategoryNameSchema = z.string().trim().min(1).max(50);
+
 const PostCategorySchema = z.object({
-  name: z.string().min(1).max(50),
+  name: CategoryNameSchema,
   emoji: z.string().min(1).max(10).default('📌'),
   sort_order: z.number().int().min(0).optional(),
 });
 
 const PatchCategorySchema = z.object({
-  name: z.string().min(1).max(50).optional(),
+  name: CategoryNameSchema.optional(),
   emoji: z.string().min(1).max(10).optional(),
   /** Pro per-category reminder (PRD §3.7.2), UTC "HH:MM:SS+00"; null clears it */
   reminder_override_time: z
@@ -34,6 +39,37 @@ const PatchCategorySchema = z.object({
     .optional(),
   sort_order: z.number().int().min(0).optional(),
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Name rules (API contract §4)
+//
+// The AI matches its answer to the user's category names ignoring case
+// (aiService.resolveCategoryId), so two categories can't share a name that
+// way. Same comparison as the web app's nameProblem (web/src/lib/categoryRules.ts)
+// and the phone's (app/src/utils/categoryRules.ts).
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Another of the user's categories already called `name` (trimmed, ignoring
+ * case), or null. `exceptId` is the category being renamed, which may keep
+ * its own name in a different case.
+ */
+async function findNameClash(
+  userId: string,
+  name: string,
+  exceptId: string | null,
+): Promise<{ id: string; name: string } | null> {
+  const wanted = name.trim().toLowerCase();
+  // A person has a few dozen categories at most: compare here rather than
+  // rely on the database's collation for case and spaces.
+  const categories = await prisma.category.findMany({
+    where: { userId },
+    select: { id: true, name: true },
+  });
+  return (
+    categories.find((c) => c.id !== exceptId && c.name.trim().toLowerCase() === wanted) ?? null
+  );
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Shared formatting helper
@@ -133,7 +169,10 @@ router.get(
 // POST /categories
 //
 // Free tier limit: 3 custom categories max (PRD §8.1, API contract §4).
-// Pro, Trial and cancelled-but-paid-up users (hasProAccess): unlimited.
+// Pro, Trial and cancelled-but-paid-up users (hasProAccess): unlimited. A
+// name another category has (ignoring case) is refused with 409
+// CATEGORY_NAME_TAKEN, checked before the limit so nobody is sent to the
+// paywall for a category they already have.
 // ─────────────────────────────────────────────────────────────────────────────
 router.post(
   '/',
@@ -147,6 +186,12 @@ router.post(
 
       const userId = req.userId;
       const { name, emoji, sort_order } = parsed.data;
+
+      const clash = await findNameClash(userId, name, null);
+      if (clash) {
+        next(Errors.categoryNameTaken(clash.name));
+        return;
+      }
 
       // ── Free tier category limit check ────────────────────────────────────
       const user = await prisma.user.findUnique({
@@ -207,6 +252,10 @@ router.post(
 // PATCH /categories/:id
 //
 // Updates name, emoji, reminder_override_time (Pro feature), sort_order.
+// Name rules apply only when the name actually changes, so an older phone
+// build that always sends the name can still change an emoji:
+//   - "Other" keeps its name (422 VALIDATION_ERROR).
+//   - Another category's name, ignoring case, is refused (409 CATEGORY_NAME_TAKEN).
 // ─────────────────────────────────────────────────────────────────────────────
 router.patch(
   '/:id',
@@ -225,11 +274,23 @@ router.patch(
       // Verify ownership
       const existing = await prisma.category.findFirst({
         where: { id: categoryId, userId },
-        select: { id: true },
+        select: { id: true, name: true },
       });
       if (!existing) {
         next(Errors.notFound('Category'));
         return;
+      }
+
+      if (name !== undefined && name !== existing.name) {
+        if (existing.name === OTHER_CATEGORY_NAME) {
+          next(Errors.otherCategoryLocked('renamed'));
+          return;
+        }
+        const clash = await findNameClash(userId, name, categoryId);
+        if (clash) {
+          next(Errors.categoryNameTaken(clash.name));
+          return;
+        }
       }
 
       // Setting a per-category reminder is Pro-only; clearing one is always allowed
@@ -309,18 +370,14 @@ router.delete(
       }
 
       // Prevent deleting the 'Other' category — it is the universal fallback
-      if (category.name === 'Other') {
-        next(
-          Errors.validation({
-            _errors: ["The 'Other' category cannot be deleted."],
-          }),
-        );
+      if (category.name === OTHER_CATEGORY_NAME) {
+        next(Errors.otherCategoryLocked('deleted'));
         return;
       }
 
       // Find the user's 'Other' category to receive the orphaned saves
       const otherCategory = await prisma.category.findFirst({
-        where: { userId, name: 'Other' },
+        where: { userId, name: OTHER_CATEGORY_NAME },
         select: { id: true },
       });
 

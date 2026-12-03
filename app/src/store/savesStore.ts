@@ -224,9 +224,10 @@ interface SavesActions {
    * can show its own message (and detect the free-tier limit on create).
    */
   createCategory: (name: string, emoji: string) => Promise<CategoryData>;
+  /** `name` left out keeps the current one ("Other" never sends a name). */
   updateCategory: (
     id: string,
-    changes: { name: string; emoji: string; reminderOverrideTime?: string | null },
+    changes: { name?: string; emoji: string; reminderOverrideTime?: string | null },
   ) => Promise<void>;
   deleteCategory: (id: string) => Promise<void>;
   /** Swap a category with its neighbour; optimistic, rolled back on failure. */
@@ -375,12 +376,15 @@ export const useSavesStore = create<SavesStore>((set, get) => {
 
   async updateCategory(id, { name, emoji, reminderOverrideTime }): Promise<void> {
     await apiClient.patch(`/categories/${id}`, {
-      name,
+      ...(name !== undefined ? { name } : {}),
       emoji,
       ...(reminderOverrideTime !== undefined ? { reminder_override_time: reminderOverrideTime } : {}),
     });
     set((s) => {
-      const renamed = withCategoryRenamed(s, { id, name, emoji });
+      const current = s.categories.find((c) => c.id === id);
+      // Deleted elsewhere meanwhile: Realtime has already removed it.
+      if (!current) return {};
+      const renamed = withCategoryRenamed(s, { id, name: name ?? current.name, emoji });
       const categories = renamed.categories.map((c) => {
         if (c.id !== id || reminderOverrideTime === undefined) return c;
         const next: CategoryData = { ...c };

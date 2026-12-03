@@ -5,7 +5,9 @@
  * The phone's rules (PRD §3.7.3), plus two guards the server's own lookups
  * need: "Other" keeps its name (the server finds it by name, both to take a
  * deleted Category's Saves and as the AI's fallback), and two Categories
- * can't share a name (the AI matches names ignoring case).
+ * can't share a name (the AI matches names ignoring case). The phone
+ * (app/src/utils/categoryRules.ts) and the server (routes/categories.ts,
+ * 409 CATEGORY_NAME_TAKEN) apply the same two rules.
  */
 import { FREE_CUSTOM_CATEGORY_LIMIT } from './limits';
 import { hasProAccess } from './plan';

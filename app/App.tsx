@@ -28,7 +28,7 @@ import {
   resetAnalyticsUser,
 } from './src/services/analytics';
 import { apiClient } from './src/services/apiClient';
-import { deviceTimeZone } from './src/utils/timeZone';
+import { startPresence } from './src/services/presence';
 import MilestoneCelebration from './src/components/MilestoneCelebration';
 import { AccountRestorePrompt } from './src/components/AccountRestorePrompt';
 import ShareExtensionHandler from './share-extension/ShareExtension';
@@ -167,21 +167,23 @@ function AuthInitialiser(): null {
     if (user) setStreak(user.streakCount);
   }, [user?.id, user?.streakCount]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Days for the Streak and the Morning Digest's 08:00 follow users.timezone,
-  // so tell the server when the device's zone differs (first run, travel).
+  // PRD §3.4.2: tell the server Oshi was opened, now and on every return to
+  // the foreground (at most every 5 min), so a reminder due within 2 hours is
+  // skipped. Each report carries the device's time zone: reminder days, the
+  // Streak and the Morning Digest's 08:00 follow users.timezone (first run,
+  // travel). A new account signing in starts afresh.
   useEffect(() => {
     if (!user) return;
-    const zone = deviceTimeZone();
-    if (!zone || zone === user.timezone) return;
-    void apiClient
-      .patch('/users/me', { timezone: zone })
-      .then(() => {
-        if (useAuthStore.getState().user?.id === user.id) {
+    const userId = user.id;
+    return startPresence({
+      onTimeZoneSaved: (zone) => {
+        const current = useAuthStore.getState().user;
+        if (current?.id === userId && current.timezone !== zone) {
           useAuthStore.getState().applyProfileChanges({ timezone: zone });
         }
-      })
-      .catch(() => {/* retried on the next launch */});
-  }, [user?.id, user?.timezone]); // eslint-disable-line react-hooks/exhaustive-deps
+      },
+    });
+  }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return null;
 }

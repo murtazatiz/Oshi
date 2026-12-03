@@ -161,8 +161,10 @@ is derived from `REDIS_URL`.
 
 Cron (`cron/scheduler.ts`, all UTC):
 - Daily reminders: runs **every minute**, finds users whose `reminder_time`
-  hour:minute matches now and whose `reminder_days` includes today; skips users
-  with zero unread saves or who opened the app within the last 2h.
+  hour:minute matches now and whose `reminder_days` includes today **in their
+  own `users.timezone`** (days are stored local, only the time is UTC —
+  `isReminderDay`); skips users with zero unread saves or who opened Oshi
+  (phone or web, `last_opened_at`) within the last 2h.
 - Monthly reset: `0 0 1 * *` resets `items_saved_this_month` to 0.
 - Per-category reminders (Pro): the same every-minute tick sends a category's
   own reminder at its `reminder_override_time`; Pro users' daily reminder
@@ -206,7 +208,8 @@ src/
   store/        Zustand: authStore, savesStore, onboardingStore, subscriptionStore
   services/     apiClient (axios), supabase, analytics, errorMonitoring, purchases,
                 offlineQueue, shareExtension, realtime, paywall,
-                notificationTaps (push tap → deep link + log-open, ADR-0022)
+                notificationTaps (push tap → deep link + log-open, ADR-0022),
+                presence (foreground → last_opened_at + timezone)
   lib/          supabase.ts (re-export for back-compat)
   theme/        index.ts (design tokens), ThemeContext.tsx (light/dark)
   utils/        thumbnailCache.ts, reminderTime.ts (local↔UTC reminder times —

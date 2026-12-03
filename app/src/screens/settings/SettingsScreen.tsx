@@ -407,8 +407,9 @@ export default function SettingsScreen(): React.JSX.Element {
     try {
       await apiClient.delete('/users/me');
       analytics.accountDeletionConfirmed();
-      // signOut navigates user back to onboarding
-      await signOut();
+      // Every device, so the web app is signed out too. signOut navigates
+      // the user back to onboarding.
+      await signOut({ everywhere: true });
     } catch {
       Alert.alert('Error', 'Could not delete account. Please try again.');
       setIsDeletingAccount(false);
@@ -603,9 +604,10 @@ export default function SettingsScreen(): React.JSX.Element {
             label="Sign Out"
             right={<Text style={[styles.chevron, { color: colors.textMuted }]}>›</Text>}
             onPress={() => {
-              Alert.alert('Sign out?', 'You will need to sign in again.', [
+              Alert.alert('Sign out?', 'You will need to sign in again on this phone.', [
                 { text: 'Cancel', style: 'cancel' },
-                { text: 'Sign Out', style: 'destructive', onPress: () => void signOut() },
+                // This phone only: the web app stays signed in
+                { text: 'Sign Out', style: 'destructive', onPress: () => void signOut({ everywhere: false }) },
               ]);
             }}
             isLast={false}
@@ -719,7 +721,7 @@ export default function SettingsScreen(): React.JSX.Element {
             <Text style={[delStyles.body, { color: colors.textSecondary }]}>
               • All your saves and categories will be retained for 30 days.{'\n'}
               • After 30 days, all data is permanently deleted.{'\n'}
-              • You will be signed out immediately.{'\n'}
+              • You will be signed out immediately, here and on the web.{'\n'}
               • You can restore your account within 30 days by signing back in.
             </Text>
             <View style={delStyles.btnRow}>

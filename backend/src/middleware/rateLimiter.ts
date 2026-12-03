@@ -6,6 +6,7 @@ import type { Request, Response } from 'express';
 //
 //   POST /saves           →  60  requests / minute / user  (savesLimiter)
 //   POST /auth/signin     →  10  requests / minute / IP    (authSigninLimiter)
+//   POST /auth/signup     →   5  requests / minute / IP    (authSignupLimiter)
 //   All other routes      →  120 requests / minute / user  (defaultLimiter)
 //
 // Key strategy:
@@ -72,6 +73,17 @@ export const savesLimiter: RateLimitRequestHandler = rateLimit(
  */
 export const authSigninLimiter: RateLimitRequestHandler = rateLimit(
   makeOptions(10, keyByIp),
+);
+
+/**
+ * POST /auth/signup — 5 req/min/IP (PRD §9, added 2026-12-03)
+ * Every sign-up creates a Supabase Auth user, a users row and 11 Categories,
+ * and the web app's /sign-up page is public, so one address gets a handful
+ * of tries a minute rather than the default 120. Keyed by IP for the same
+ * reason as sign-in.
+ */
+export const authSignupLimiter: RateLimitRequestHandler = rateLimit(
+  makeOptions(5, keyByIp),
 );
 
 /**

@@ -20,6 +20,45 @@ Entry template:
 
 ---
 
+## 2026-12-03 — Daily reminder fixes (on `main`)
+
+### FIX-20261203-04 — The phone never reported "opened Oshi", so phone use didn't skip a reminder
+- **Area:** app · **Severity:** bug (PRD §3.4.2 drift)
+- **Symptom:** Someone reading in the phone app still got the daily reminder an hour later. The 2-hour skip only worked after web use.
+- **Root cause:** `PATCH /users/me` accepted `last_opened_at` and the cron honoured it, but nothing in `app/src` sent it. Only the web app did (`web/src/lib/presence.ts`, #18).
+- **Fix:** `app/src/services/presence.ts`, started by `AuthInitialiser` (`App.tsx`) while signed in, sends `PATCH /users/me { last_opened_at, timezone }` at sign-in or launch, on every return to the foreground and when the connection comes back after a failed report, at most once every 5 minutes, never from the background, with no error UI. A refused zone is dropped and the time still goes. It replaces the launch-only time zone sync in `App.tsx`, so `users.timezone` now also follows the phone after travel without a relaunch.
+- **Verified by:** app `npx tsc --noEmit`; 12 checks of `presence.ts` with fake AppState, NetInfo and API (scratch harness): launch report, 5-minute throttle, offline retry on reconnect, no report from the background, refused zone, stop on sign-out, fresh start for the next account. On-device: TC-NOTIF-11.
+- **Commit:** see git log · **Related:** PRD §3.4.2, TC-NOTIF-11, TC-WEB-32
+
+### FIX-20261203-03 — Reminder days were checked against the UTC day, not the person's day
+- **Area:** backend · **Severity:** bug
+- **Symptom:** A reminder set near local midnight came on the wrong day, or never. In India (UTC+5:30) a Monday-only 01:00 reminder came at 01:00 on Tuesday instead. If Sunday wasn't chosen, the Monday one never came. Evening reminders west of UTC had the same problem.
+- **Root cause:** Both apps convert the reminder time to UTC (`utils/reminderTime.ts`) but send the days as chosen locally. The cron (`cron/scheduler.ts`, daily and per-category queries) and `isReminderWithinWindow` (`routes/notifications.ts`, the in-app toast check) compared those local days with `UTC_DAY_NAMES[now.getUTCDay()]`.
+- **Fix:** Fixed on the server, so both apps are right with no change to stored days: `isReminderDay` / `localDayName` in `services/notificationService.ts` find the day in `users.timezone` (UTC for an unknown zone, as for the Streak). The cron reads users by UTC hour:minute only, then keeps those whose local day is a reminder day. This applies to the daily and per-category reminders. The in-app check judges the day at the minute the reminder ran. `UTC_DAY_NAMES` is now `DAY_NAMES`. The Morning Digest already used the person's zone and doesn't use reminder days, so it needed no change.
+- **Verified by:** backend `npm run lint`; the cron's own SQL run through Prisma against Postgres 16 with sample users (an India Monday-only reminder is due at Sunday 19:30 UTC and an India Sunday-only one isn't; a `UTC` account behaves as before), plus 10 checks of the day helpers covering India, Los Angeles, the UTC default and an invalid zone. On-device: TC-NOTIF-12, TC-NOTIF-13.
+- **Commit:** see git log · **Related:** PRD §3.4.1, TC-NOTIF-12, TC-NOTIF-13
+
+---
+
+## 2026-12-03 — Free-plan save limit and sign-up rate limit (on `main`)
+
+### FIX-20261203-02 — Anyone could create accounts at 120 a minute, and the phone showed raw error text on a failed sign-up
+- **Area:** backend + app · **Severity:** correctness-hazard (security)
+- **Symptom:** `POST /auth/signup` had only the global limit (120/min). Since #24 the web app's `/sign-up` page is public, so a script could create many confirmed accounts quickly, each with a Supabase Auth user, a `users` row and 11 Categories. Separately, any failed sign-up on the phone (429, 409 "already exists", 422) showed axios's "Request failed with status code …".
+- **Root cause:** PRD §9 listed limits for `POST /saves` and `POST /auth/signin` only. The phone's `authStore.signUp` showed `err.message` instead of reading the API's error envelope.
+- **Fix:** `authSignupLimiter` (5/min/IP, `keyByIp`) in `middleware/rateLimiter.ts`, applied to `/signup` in `routes/auth.ts` the way `/signin` uses `authSigninLimiter`. The phone's `signUpErrorMessage` uses the web sign-up form's wording ("Too many attempts. Please wait a minute and try again.", and so on). PRD §9, API contract §2 and APP_BEHAVIOUR §6 updated with the owner's OK.
+- **Verified by:** gate (TC-GATE-01). The real `routes/auth.ts` router run locally (scratch harness): 5 empty sign-ups → `422`, the 6th → `429 RATE_LIMITED`, and sign-in still had 9 of its 10 left. Against a deployed backend: TC-SEC-07.
+- **Commit:** see git log · **Related:** PRD §9, #24, TC-SEC-07
+
+### FIX-20261203-01 — Saves sent at the same moment could take a Free account past 20 a month
+- **Area:** backend · **Severity:** bug (PRD §8.1 limit bypass)
+- **Symptom:** A Free account near the limit could end the month above 20 Saves when several saves arrived together, e.g. from the phone and the web app at once, or a batch from the share sheet and the offline queue. In a local run of 20 simultaneous `POST /saves` for an account at 15, between 13 and all 20 went through (counter up to 35); the limit only held when requests happened to be spaced out.
+- **Root cause:** `POST /saves` read `items_saved_this_month`, compared it with `FREE_MONTHLY_SAVE_LIMIT`, and only later added 1 in the `$transaction` with the insert. Every request in the gap read the same old count and passed. CLAUDE.md already described the limit as "enforced atomically"; the code wasn't.
+- **Fix:** The transaction now starts with one conditional `UPDATE`: add 1 to `items_saved_this_month` only where the user is `pro`/`trial` or the count is under 20 (Prisma `updateMany`, which sends exactly that single statement). Postgres locks the user row, so a second request waits and re-checks the new count. No row updated → `SAVE_LIMIT_REACHED` (403) and the transaction rolls back, so no Save is created. Then the insert, in the same transaction. The earlier read stays as a fast path, so the order of checks (limit, then the custom-Category check, then the duplicate check, which returns `200 { duplicate: true }` without counting) is unchanged. (`backend/src/routes/saves.ts`; `docs/APP_BEHAVIOUR.md` rule updated.)
+- **Verified by:** The real `POST /saves` router against local Postgres 16 + Redis (scratch harness, fake Supabase auth). Before the fix: 6 of 15 checks failed. After: all 15 pass. Free at 15 × 20 simultaneous saves gives exactly 5 × `201` + 15 × `403`, counter 20 (5 runs, same result each time, also with a 1- and 2-connection pool). Free at 19 × 10 gives exactly 1. Pro and Trial at 15 × 20 all succeed; at 250 with 8 custom Categories they still succeed. `cancelled` counts as Free. Duplicates are still `200` and not counted. `CATEGORY_LIMIT_REACHED` unchanged. Postgres's statement log shows the single `UPDATE … WHERE id = $2 AND (subscription_status IN (…) OR items_saved_this_month < $5)`. TC-SAVE-08's curl steps were run as written. `cd backend && npm run lint` passes.
+- **Not changed:** Two simultaneous saves of the *same* URL can still both be created, since there's no unique constraint on (`user_id`, `url`). That existed before this fix and isn't a limit bypass (both count).
+- **Commit:** see git log · **Related:** TC-SAVE-08, TC-SAVE-03/04, PRD §8.1
+
 ## 2026-12-02 — Web app planning follow-ups (on `main`)
 
 ### FIX-20261202-01 — The server never knew anyone's time zone, so the Morning Digest came at 08:00 UTC

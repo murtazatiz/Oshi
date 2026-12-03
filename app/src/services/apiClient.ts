@@ -147,8 +147,9 @@ apiClient.interceptors.response.use(
       if (refreshError || !data.session) {
         drainQueue(null, refreshError);
         // Session is unrecoverable — authStore listens to onAuthStateChange
-        // and will redirect to Login automatically when the session is cleared
-        await supabase.auth.signOut();
+        // and will redirect to Login automatically when the session is cleared.
+        // This phone only: a dead session here must not sign out the web app.
+        await supabase.auth.signOut({ scope: 'local' });
         return Promise.reject(refreshError ?? new Error('Session expired'));
       }
 

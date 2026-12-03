@@ -11,7 +11,7 @@ import {
 } from '../services/smartSortService';
 import { detectPlatform } from '../services/platform';
 import { FREE_CUSTOM_CATEGORY_LIMIT, FREE_MONTHLY_SAVE_LIMIT } from '../constants/limits';
-import { hasProAccess, PLAN_ACCESS_SELECT } from '../services/planAccess';
+import { hasProAccess, PLAN_ACCESS_SELECT, proAccessWhere } from '../services/planAccess';
 import type { Prisma } from '@prisma/client';
 
 const router = Router();
@@ -348,10 +348,14 @@ router.post(
         return;
       }
 
-      // Pro, Trial, or a cancelled Pro still inside its paid period (§3.7.4)
-      const isPro = hasProAccess(user);
+      // Pro, Trial, or a cancelled Pro still inside its paid period (§3.7.4).
+      // One `now` so this and the atomic claim below agree at the boundary.
+      const now = new Date();
+      const isPro = hasProAccess(user, now);
 
       // ── Free tier save limit — PRD §8.1 (20 saves/month) ─────────────────
+      // Fast path: refuse early, before the duplicate check, as before. Not
+      // the binding check: that's the atomic UPDATE at the insert below.
       if (!isPro && user.itemsSavedThisMonth >= FREE_MONTHLY_SAVE_LIMIT) {
         next(Errors.saveLimitReached());
         return;
@@ -398,9 +402,27 @@ router.post(
         select: { id: true },
       });
 
-      // ── Atomic: create save row + increment monthly counter ───────────────
-      const [newSave] = await prisma.$transaction([
-        prisma.save.create({
+      // ── Atomic: claim a slot in the monthly limit + create the save row ───
+      // The check above is only a fast path. Two requests that arrive together
+      // (phone and web at once) can both read 19 and pass it, so the real
+      // check is here: one UPDATE that adds 1 only while the person has Pro
+      // (proAccessWhere, the same rule as isPro) or is still under the limit.
+      // Postgres locks the user row for it, so the second request waits,
+      // re-reads the new count, and matches no row. Same transaction as the insert: if either fails, neither sticks.
+      const newSave = await prisma.$transaction(async (tx) => {
+        const { count } = await tx.user.updateMany({
+          where: {
+            id: userId,
+            OR: [
+              proAccessWhere(now),
+              { itemsSavedThisMonth: { lt: FREE_MONTHLY_SAVE_LIMIT } },
+            ],
+          },
+          data: { itemsSavedThisMonth: { increment: 1 } },
+        });
+        if (count !== 1) throw Errors.saveLimitReached();
+
+        return tx.save.create({
           data: {
             userId,
             url,
@@ -412,12 +434,8 @@ router.post(
             tags: [],
           },
           select: saveSelect,
-        }),
-        prisma.user.update({
-          where: { id: userId },
-          data: { itemsSavedThisMonth: { increment: 1 } },
-        }),
-      ]);
+        });
+      });
 
       // ── Enqueue AI processing — Pro users get priority queue (PRD §8.2) ───
       await enqueueAiJob({ saveId: newSave.id, url, platform }, isPro);

@@ -4,8 +4,9 @@ import type { Session, User } from '@supabase/supabase-js';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
+import axios from 'axios';
 import { supabase } from '../services/supabase';
-import { apiClient } from '../services/apiClient';
+import { apiClient, getApiError } from '../services/apiClient';
 import analytics from '../services/analytics';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -63,6 +64,11 @@ interface AuthState {
   sessionExpiredMessage: string | null;
 }
 
+interface SignOutOptions {
+  /** True only after deleting the account: also signs out the web app and any other phone. */
+  everywhere: boolean;
+}
+
 interface AuthActions {
   /** Called once on app open — PRD §3.5.3 */
   initialise: () => Promise<void>;
@@ -72,7 +78,12 @@ interface AuthActions {
   signInWithApple: () => Promise<void>;
   /** Google Sign In via Supabase OAuth — PRD §3.5.1 */
   signInWithGoogle: () => Promise<SocialSignInResult | null>;
-  signOut: () => Promise<void>;
+  /**
+   * Sign out. `everywhere: false` (Sign out) ends only this phone's session,
+   * so the web app stays signed in. `everywhere: true` ends every session for
+   * the account and is only for deleting it.
+   */
+  signOut: (options: SignOutOptions) => Promise<void>;
   /** Undo a pending account deletion (POST /users/me/restore). Throws on failure. */
   restoreAccount: () => Promise<void>;
   /** Keep the account deleted: dismiss the restore prompt and sign out. */
@@ -100,6 +111,25 @@ function extractErrorMessage(err: unknown): string {
     return String((err as Record<string, unknown>).message);
   }
   return 'An unexpected error occurred.';
+}
+
+/**
+ * What to tell someone whose email sign-up failed, in the web sign-up form's
+ * words. A failed POST /auth/signup used to show axios's own message
+ * ("Request failed with status code 429"). Errors that aren't from the API
+ * (e.g. handing the session to Supabase) keep their own message.
+ */
+function signUpErrorMessage(err: unknown): string {
+  if (!axios.isAxiosError(err)) return extractErrorMessage(err);
+  if (err.response === undefined) return "Couldn't reach Oshi. Check your connection and try again.";
+
+  const apiError = getApiError(err);
+  if (apiError?.code === 'RATE_LIMITED') return 'Too many attempts. Please wait a minute and try again.';
+  if (apiError?.statusCode === 409) return 'An account with this email already exists. Sign in instead.';
+  if (apiError?.code === 'VALIDATION_ERROR') return 'Check your name, email and password, then try again.';
+  // The account was made but no session came back (API contract §2).
+  if (apiError && /sign in/i.test(apiError.message)) return 'Your account is ready. Sign in to start.';
+  return 'Sign-up failed. Please try again.';
 }
 
 interface ProfileResult {
@@ -333,8 +363,11 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
         analytics.accountCreated('email');
       }
     } catch (err) {
-      set({ error: extractErrorMessage(err) });
-      throw err;
+      // Screens show this message (SignupScreen from the store, onboarding
+      // in an alert from the thrown error), so both carry the readable one.
+      const message = signUpErrorMessage(err);
+      set({ error: message });
+      throw new Error(message, { cause: err });
     } finally {
       set({ isLoading: false });
     }
@@ -494,11 +527,13 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
     }
   },
 
-  async signOut(): Promise<void> {
+  async signOut({ everywhere }): Promise<void> {
     set({ isLoading: true });
     analytics.accountSignedOut();
     try {
-      await supabase.auth.signOut();
+      // Supabase's own default is 'global' (every device), which would also
+      // sign the person out of the web app. Only account deletion wants that.
+      await supabase.auth.signOut({ scope: everywhere ? 'global' : 'local' });
     } finally {
       set({ user: null, session: null, isLoading: false, error: null, pendingAccountRestore: null, needsPhoneSetup: false });
     }
@@ -511,7 +546,9 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
 
   async declineAccountRestore(): Promise<void> {
     set({ pendingAccountRestore: null });
-    await get().signOut();
+    // This phone only, like the web's "Keep it deleted": asking for the
+    // deletion already signed out every device.
+    await get().signOut({ everywhere: false });
   },
 
   finishPhoneSetup(): void {

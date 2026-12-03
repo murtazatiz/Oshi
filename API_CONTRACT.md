@@ -22,7 +22,7 @@ Request:
 Response 201:
 { "user": { "id": "uuid", "email": "user@example.com", "display_name": "Murtaza Rasheed", "created_at": "2026-02-14T10:00:00Z" }, "session": { "access_token": "eyJ...", "refresh_token": "...", "expires_at": 1739534400 } }
 On signup: backend automatically creates all 11 default categories for the user and sets trial_started_at = NOW().
-Errors: 409 if email already registered (body code VALIDATION_ERROR, statusCode 409).
+Errors: 409 if email already registered (body code VALIDATION_ERROR, statusCode 409); 429 RATE_LIMITED after 5 sign-ups a minute from one IP address (PRD §9, added 2026-12-03). Both apps show "Too many attempts. Please wait a minute and try again." for it.
 Called by the phone app and, since 2026-12-02 (#24), the web app's /sign-up page, which hands the returned session to Supabase's cookie session and then sets the phone's default reminder (7 PM in the browser's time zone, every day) with PATCH /notifications/settings.
 POST /auth/signin
 Request: { email, password }
@@ -38,7 +38,7 @@ POST /auth/update-password
 Request: { token, new_password }   — token from the ?token= reset link (phone: oshi://auth/reset?token=, web: /reset-password?token=).
 Response 200: { message: 'Password updated successfully. Please sign in with your new password.' }
 Errors: 400 VALIDATION_ERROR when the token is invalid, used or expired (its message mentions the link); 422 VALIDATION_ERROR when new_password breaks the rules (at least 8 characters, with a number).
-Signing out (added 2026-12-02, #19): the apps sign out through Supabase Auth, not this API. The web app ends only its own session (signOut scope 'local'); deleting the account ends every session (scope 'global'). The phone app uses Supabase's default, 'global'.
+Signing out (added 2026-12-02, #19; updated 2026-12-03): the apps sign out through Supabase Auth, not this API. Both the phone app and the web app end only their own session (signOut scope 'local'), so signing out of one leaves the other signed in; that includes the sign-out after a failed token refresh and "Keep it deleted and sign out". Deleting the account (DELETE /users/me), from either app, then ends every session (scope 'global'), so both apps are signed out. Neither app relies on Supabase's default scope, which is 'global'.
 (Added 2026-09-18: this endpoint existed in the flow but was undocumented; the backend previously served the email step at /auth/forgot-password and the token step at /auth/reset-password, contradicting this contract — both now conform.)
 3. Saves Endpoints
 POST /saves

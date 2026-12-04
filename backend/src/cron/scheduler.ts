@@ -9,6 +9,7 @@ import {
 } from '../services/notificationService';
 import { Sentry } from '../services/sentry';
 import { purgeDeletedSaves, purgeDeletedUsers } from '../services/purgeService';
+import { endFinishedTrials } from '../services/trial';
 import { hasProAccess, proAccessSql, proAccessWhere } from '../services/planAccess';
 import { dueLocalTimePairs } from '../services/reminderTime';
 import { dayBefore, dueLocalTimes, startOfLocalDay, startOfMinute, wallClock } from '../services/zonedTime';
@@ -21,6 +22,7 @@ let dailyReminderTask: cron.ScheduledTask | null = null;
 let monthlyResetTask: cron.ScheduledTask | null = null;
 let morningDigestTask: cron.ScheduledTask | null = null;
 let nightlyPurgeTask: cron.ScheduledTask | null = null;
+let trialEndTask: cron.ScheduledTask | null = null;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers
@@ -79,6 +81,7 @@ export async function getUsersToRemind(
     last_opened_at: Date | null;
     subscription_status: string;
     subscription_expires_at: Date | null;
+    trial_started_at: Date | null;
   }>
 > {
   const atThisTime = await prisma.$queryRawUnsafe<
@@ -88,13 +91,14 @@ export async function getUsersToRemind(
       last_opened_at: Date | null;
       subscription_status: string;
       subscription_expires_at: Date | null;
+      trial_started_at: Date | null;
       timezone: string;
       reminder_days: unknown;
     }>
   >(
     `
     SELECT id, notification_token, last_opened_at, subscription_status, subscription_expires_at,
-           timezone, reminder_days
+           trial_started_at, timezone, reminder_days
     FROM   users
     WHERE  notification_permission = 'granted'
       AND  notification_token IS NOT NULL
@@ -115,13 +119,16 @@ export async function getUsersToRemind(
 
   const users = atThisTime
     .filter((u) => isReminderDay(u.reminder_days, u.timezone, now))
-    .map(({ id, notification_token, last_opened_at, subscription_status, subscription_expires_at }) => ({
-      id,
-      notification_token,
-      last_opened_at,
-      subscription_status,
-      subscription_expires_at,
-    }));
+    .map(
+      ({ id, notification_token, last_opened_at, subscription_status, subscription_expires_at, trial_started_at }) => ({
+        id,
+        notification_token,
+        last_opened_at,
+        subscription_status,
+        subscription_expires_at,
+        trial_started_at,
+      }),
+    );
 
   console.info(
     '[reminder-cron] getUsersToRemind result count:',
@@ -327,6 +334,7 @@ export function startDailyReminderScheduler(): void {
               excludeOverridden: hasProAccess({
                 subscriptionStatus: u.subscription_status,
                 subscriptionExpiresAt: u.subscription_expires_at,
+                trialStartedAt: u.trial_started_at,
               }),
             },
           })),
@@ -561,6 +569,35 @@ export function startNightlyPurge(): void {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// Trial end — every minute
+//
+// Accounts whose 7-day Trial (or store trial) is over move to 'free'
+// (services/trial.ts). Pro already stopped at the Trial's end (planAccess.ts
+// reads the dates); this makes the stored plan say Free, and Live Sync shows
+// it in both apps within seconds. A run missed while the server was down is
+// caught up on the next one: it takes every Trial that's over, not just this
+// minute's.
+// ─────────────────────────────────────────────────────────────────────────────
+
+export function startTrialEndScheduler(): void {
+  trialEndTask = cron.schedule(
+    '* * * * *',
+    async () => {
+      try {
+        const moved = await endFinishedTrials();
+        if (moved > 0) console.info(`[trial-end] Moved ${moved} account(s) to the Free plan`);
+      } catch (err) {
+        console.error('[trial-end] Error:', err);
+        Sentry.captureException(err);
+      }
+    },
+    { timezone: 'UTC' },
+  );
+
+  console.info('[scheduler] Trial end cron started (every minute)');
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // Stop all cron tasks — called during graceful shutdown
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -569,5 +606,6 @@ export function stopSchedulers(): void {
   monthlyResetTask?.stop();
   morningDigestTask?.stop();
   nightlyPurgeTask?.stop();
+  trialEndTask?.stop();
   console.info('[scheduler] All cron tasks stopped');
 }

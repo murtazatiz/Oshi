@@ -2,6 +2,9 @@ import { Prisma } from '@prisma/client';
 
 import { prisma } from '../lib/prisma';
 import { DEFAULT_CATEGORIES } from '../constants/defaultCategories';
+import { TRIAL_DURATION_MS } from './planAccess';
+import { Sentry } from './sentry';
+import { scheduleTrialNotifications } from './trial';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Oshi account provisioning — one place every sign-up path goes through.
@@ -11,6 +14,8 @@ import { DEFAULT_CATEGORIES } from '../constants/defaultCategories';
 // auth user inside Supabase, so the backend first sees it on the app's first
 // GET /users/me and provisions there (ADR-0026). Either way the account gets
 // the same public.users row, 11 default categories and 7-day trial (PRD §3.2.1).
+// The Trial's end-warning and end-day notifications are scheduled here too
+// (PRD §3.4.3); when it's over, the trial-end cron moves the account to Free.
 // ─────────────────────────────────────────────────────────────────────────────
 
 export interface NewAccount {
@@ -28,6 +33,7 @@ export interface NewAccount {
  * as "already provisioned", never as an error.
  */
 export async function provisionUser(account: NewAccount): Promise<boolean> {
+  const trialStartedAt = new Date();
   try {
     await prisma.$transaction(async (tx) => {
       await tx.user.create({
@@ -37,7 +43,7 @@ export async function provisionUser(account: NewAccount): Promise<boolean> {
           displayName: account.displayName,
           ...(account.avatarUrl !== undefined ? { avatarUrl: account.avatarUrl } : {}),
           subscriptionStatus: 'trial',
-          trialStartedAt: new Date(),
+          trialStartedAt,
           // TIMETZ column — must be supplied as a plain string in HH:MM:SS+00 format.
           // Prisma maps this to a String field; omitting it causes Postgres to reject
           // the implicit default cast and throw "time out of range".
@@ -58,13 +64,25 @@ export async function provisionUser(account: NewAccount): Promise<boolean> {
         })),
       });
     });
-    return true;
   } catch (err) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
       return false;
     }
     throw err;
   }
+
+  // Best effort: the account exists either way. Without these the Trial still
+  // ends on time; only its two notifications are missed.
+  try {
+    await scheduleTrialNotifications(
+      account.id,
+      new Date(trialStartedAt.getTime() + TRIAL_DURATION_MS),
+    );
+  } catch (err) {
+    console.error('[provisioning] Could not schedule the Trial notifications:', err);
+    Sentry.captureException(err, { extra: { userId: account.id } });
+  }
+  return true;
 }
 
 function stringField(metadata: Record<string, unknown>, ...keys: string[]): string | undefined {

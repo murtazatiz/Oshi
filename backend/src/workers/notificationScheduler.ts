@@ -6,13 +6,14 @@ import {
   sendTrialExpiryDay,
 } from '../services/notificationService';
 import { Sentry } from '../services/sentry';
+import { hasProAccess, PLAN_ACCESS_SELECT, trialEndsAt } from '../services/planAccess';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Notification Scheduler Worker
 //
 // Processes delayed BullMQ jobs from the 'notification-scheduler' queue.
-// Jobs are enqueued by the subscription webhook handler (subscriptions.ts)
-// when a TRIAL_STARTED event fires.
+// Jobs are enqueued by services/trial.ts scheduleTrialNotifications: when an
+// account is created (its 7-day Trial) and on RevenueCat's TRIAL_STARTED.
 //
 // Job types:
 //   trial_expiry_warning  — fires 24 h before trial ends (PRD §3.4.3)
@@ -21,19 +22,42 @@ import { Sentry } from '../services/sentry';
 // Design decisions:
 //   - Push token is read at fire time (not at schedule time) so that token
 //     changes during the trial period are always honoured.
-//   - State is re-validated at fire time: if the user has already converted
-//     to Pro, cancelled, or deleted their account, the job is silently skipped.
+//   - State is re-validated at fire time: if the user has already bought
+//     Pro, started a later Trial, or deleted their account, the job is
+//     silently skipped. Each job carries the Trial end it was scheduled for.
 //   - Worker concurrency = 5 (notification jobs are I/O-bound, not CPU-bound).
 // ─────────────────────────────────────────────────────────────────────────────
 
-async function handleTrialExpiryWarning(userId: string): Promise<void> {
+/** Jobs can run a little off their time; a Trial end this close is the same one. */
+const SAME_END_TOLERANCE_MS = 60 * 1000;
+
+/**
+ * Whether the account is still on the Trial ending at `expiresAt`: a Trial
+ * (or a store trial cancelled before it ends, which keeps Pro until then)
+ * with that end date. Not after buying Pro, a later Trial, or a paid period.
+ */
+function isOnTrialEnding(
+  user: { subscriptionStatus: string; subscriptionExpiresAt: Date | null; trialStartedAt: Date | null },
+  expiresAt: string,
+): boolean {
+  const endsAt =
+    user.subscriptionStatus === 'trial'
+      ? trialEndsAt(user)
+      : user.subscriptionStatus === 'cancelled'
+        ? user.subscriptionExpiresAt
+        : null;
+  if (endsAt === null) return false;
+  return Math.abs(endsAt.getTime() - new Date(expiresAt).getTime()) <= SAME_END_TOLERANCE_MS;
+}
+
+async function handleTrialExpiryWarning(userId: string, expiresAt: string): Promise<void> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: {
+      ...PLAN_ACCESS_SELECT,
       id: true,
       notificationToken: true,
       notificationPermission: true,
-      subscriptionStatus: true,
       deletedAt: true,
     },
   });
@@ -46,9 +70,9 @@ async function handleTrialExpiryWarning(userId: string): Promise<void> {
     return;
   }
 
-  if (user.subscriptionStatus === 'pro') {
+  if (!isOnTrialEnding(user, expiresAt)) {
     console.info(
-      `[notif-worker] trial_expiry_warning skipped — user ${userId} already Pro`,
+      `[notif-worker] trial_expiry_warning skipped — user ${userId} is no longer on that Trial`,
     );
     return;
   }
@@ -68,14 +92,14 @@ async function handleTrialExpiryWarning(userId: string): Promise<void> {
   console.info(`[notif-worker] trial_expiry_warning sent to user ${userId}`);
 }
 
-async function handleTrialExpiryDay(userId: string): Promise<void> {
+async function handleTrialExpiryDay(userId: string, expiresAt: string): Promise<void> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: {
+      ...PLAN_ACCESS_SELECT,
       id: true,
       notificationToken: true,
       notificationPermission: true,
-      subscriptionStatus: true,
       deletedAt: true,
     },
   });
@@ -87,16 +111,18 @@ async function handleTrialExpiryDay(userId: string): Promise<void> {
     return;
   }
 
-  // If user converted to Pro before expiry, still clear any banner that might
-  // have been set, but don't send the notification.
-  if (user.subscriptionStatus === 'pro') {
-    // Clear any previously set banner flag
+  // Still Pro just after this Trial's end: they bought Pro, a later Trial
+  // replaced this one, or a paid period runs on. Clear any banner an earlier
+  // job left, and send nothing. (Checked just after the end, in case the job
+  // runs a moment early; the trial-end cron may already have set 'free'.)
+  const justAfterEnd = new Date(Math.max(Date.now(), new Date(expiresAt).getTime() + 1000));
+  if (hasProAccess(user, justAfterEnd)) {
     await prisma.user.update({
       where: { id: userId },
       data: { trialExpiryBannerDue: false },
     });
     console.info(
-      `[notif-worker] trial_expiry_day skipped — user ${userId} already Pro`,
+      `[notif-worker] trial_expiry_day skipped — user ${userId} still has Pro`,
     );
     return;
   }
@@ -128,15 +154,15 @@ export function startNotificationWorker(): Worker<NotificationJobData> {
   const worker = new Worker<NotificationJobData>(
     QUEUE_NAMES.NOTIFICATION_SCHEDULER,
     async (job: Job<NotificationJobData>): Promise<void> => {
-      const { userId, notificationType } = job.data;
+      const { userId, notificationType, expiresAt } = job.data;
 
       switch (notificationType) {
         case 'trial_expiry_warning':
-          await handleTrialExpiryWarning(userId);
+          await handleTrialExpiryWarning(userId, expiresAt);
           break;
 
         case 'trial_expiry_day':
-          await handleTrialExpiryDay(userId);
+          await handleTrialExpiryDay(userId, expiresAt);
           break;
 
         default: {

@@ -28,6 +28,7 @@ const client = apiKey
 
 export type ServerEvent =
   | 'trial_started'
+  | 'trial_expired'
   | 'subscription_purchased'
   | 'subscription_cancelled'
   | 'subscription_expired'

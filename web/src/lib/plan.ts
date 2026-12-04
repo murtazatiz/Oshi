@@ -5,21 +5,36 @@
 import { FREE_CUSTOM_CATEGORY_LIMIT, FREE_MONTHLY_SAVE_LIMIT } from './limits';
 import type { Profile, SubscriptionStatus } from './types';
 
-type PlanFields = Pick<Profile, 'subscription_status' | 'subscription_expires_at'>;
+type PlanFields = Pick<Profile, 'subscription_status' | 'subscription_expires_at' | 'trial_started_at'>;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** The server's trial length (TRIAL_DURATION_MS in backend/src/services/planAccess.ts). */
+const TRIAL_DURATION_MS = 7 * DAY_MS;
+
+/** When the Trial ends: the stored expiry (a store trial), or 7 days after it started. */
+export function trialEndsAt(profile: Pick<Profile, 'subscription_expires_at' | 'trial_started_at'>): Date | null {
+  if (profile.subscription_expires_at) return new Date(profile.subscription_expires_at);
+  if (profile.trial_started_at) return new Date(new Date(profile.trial_started_at).getTime() + TRIAL_DURATION_MS);
+  return null;
+}
 
 /**
  * Whether the account has Pro right now. Same rule as the server's
  * hasProAccess (backend/src/services/planAccess.ts) and the phone's
- * (app/src/utils/plan.ts); change all three together. 'pro' and 'trial' have
- * Pro; 'cancelled' keeps it until subscription_expires_at, the end of the
- * period already paid for (PRD §3.7.4).
+ * (app/src/utils/plan.ts); change all three together. 'pro' has Pro; 'trial'
+ * has it until the Trial ends (trialEndsAt; a Trial with no dates is over);
+ * 'cancelled' keeps it until subscription_expires_at, the end of the period
+ * already paid for (PRD §3.7.4).
  */
 export function hasProAccess(profile: PlanFields | null | undefined, now: Date = new Date()): boolean {
   if (!profile) return false;
   switch (profile.subscription_status) {
     case 'pro':
-    case 'trial':
       return true;
+    case 'trial': {
+      const endsAt = trialEndsAt(profile);
+      return endsAt !== null && endsAt.getTime() > now.getTime();
+    }
     case 'cancelled':
       return !!profile.subscription_expires_at && new Date(profile.subscription_expires_at).getTime() > now.getTime();
     case 'free':
@@ -27,10 +42,14 @@ export function hasProAccess(profile: PlanFields | null | undefined, now: Date =
   }
 }
 
-/** The plan to show: a cancelled Pro whose time is up reads as Free, before the server catches up. */
+/**
+ * The plan to show: a Trial that's over, or a cancelled Pro whose time is up,
+ * reads as Free before the server catches up.
+ */
 export function effectivePlan(profile: PlanFields, now: Date = new Date()): SubscriptionStatus {
-  if (profile.subscription_status === 'cancelled' && !hasProAccess(profile, now)) return 'free';
-  return profile.subscription_status;
+  const status = profile.subscription_status;
+  if ((status === 'trial' || status === 'cancelled') && !hasProAccess(profile, now)) return 'free';
+  return status;
 }
 
 /** Same words as the phone. */
@@ -43,17 +62,6 @@ export const PLAN_COPY: Record<SubscriptionStatus, { name: string; detail: strin
   },
   free: { name: 'Free', detail: '20 saves a month and 3 custom categories.' },
 };
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-/** The server's trial length (backend/src/routes/subscriptions.ts). */
-const TRIAL_DURATION_MS = 7 * DAY_MS;
-
-/** When the Trial ends: the stored expiry, or 7 days after it started. */
-export function trialEndsAt(profile: Pick<Profile, 'subscription_expires_at' | 'trial_started_at'>): Date | null {
-  if (profile.subscription_expires_at) return new Date(profile.subscription_expires_at);
-  if (profile.trial_started_at) return new Date(new Date(profile.trial_started_at).getTime() + TRIAL_DURATION_MS);
-  return null;
-}
 
 /** Whole days left, rounded up (a few hours left still reads "1 day"); 0 once it's over. */
 export function trialDaysLeft(endsAt: Date, now: Date = new Date()): number {
@@ -68,10 +76,10 @@ export function formatDate(iso: string | Date): string {
 export function planStatusLine(profile: Profile, now: Date = new Date()): string | null {
   switch (effectivePlan(profile, now)) {
     case 'trial': {
+      // effectivePlan reads a Trial that's over as Free, so at least 1 day is left here.
       const endsAt = trialEndsAt(profile);
       if (!endsAt) return null;
       const days = trialDaysLeft(endsAt, now);
-      if (days === 0) return 'Your trial has ended.';
       return `${days === 1 ? '1 day' : `${days} days`} left · ends ${formatDate(endsAt)}`;
     }
     case 'cancelled':

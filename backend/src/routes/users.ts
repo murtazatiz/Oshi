@@ -5,7 +5,7 @@ import { requireAuth } from '../middleware/auth';
 import { supabaseAdmin } from '../middleware/auth';
 import { AppError, Errors } from '../middleware/errorHandler';
 import { purgeDate } from '../services/purgeService';
-import { hasProAccess } from '../services/planAccess';
+import { hasProAccess, trialEndsAt } from '../services/planAccess';
 import { accountFromAuthUser, provisionUser } from '../services/userProvisioning';
 import { displayedStreak, isValidTimeZone } from '../services/streakService';
 import { anchorOnTimeZoneChange, apiReminderTime } from '../services/reminderTime';
@@ -168,14 +168,17 @@ const getMeSelect = {
 //     After showing the modal: PATCH /users/me { notification_reask_shown: true }
 //
 //   trial_expiry_banner_due (PRD §3.4.3):
-//     Set to true by the trial_expiry_day BullMQ job.
+//     Set to true by the trial_expiry_day BullMQ job, and returned only on
+//     the day the Trial ended (its first 24 hours) while the account has no
+//     Pro, so it neither lingers for weeks nor shows after buying Pro.
 //     App renders the "Your Pro trial ends today — Upgrade Now" top banner.
 //
 //   upsell_banner_due (PRD §8.3 "Day 5 soft upsell banner"):
-//     true for trial users whose account is ≥ 5 days old — a conversion
-//     nudge in the last days of the 7-day trial. (Every signup starts on a
-//     trial, so "free users" in §8.3 can only mean not-yet-paying users; the
-//     post-trial free state has its own banner below.) The app snoozes it.
+//     true for accounts still inside their Trial whose account is ≥ 5 days
+//     old — a conversion nudge in the last days of the 7-day trial. (Every
+//     signup starts on a trial, so "free users" in §8.3 can only mean
+//     not-yet-paying users; the post-trial free state has its own banner
+//     below.) The app snoozes it.
 //
 //   downgrade_banner_due (PRD §3.7.4):
 //     true on the free plan — after a trial ends or a subscription expires
@@ -247,16 +250,26 @@ router.get(
         response.notification_reask_due = true;
       }
 
-      if (user.trialExpiryBannerDue) {
+      const now = new Date();
+      const isPro = hasProAccess(user, now);
+
+      // trialEndsAt also works once the account is 'free': the cron clears
+      // subscription_expires_at, and the Trial is then 7 days from its start.
+      const trialEnd = trialEndsAt(user);
+      const isTrialEndDay =
+        trialEnd !== null &&
+        trialEnd.getTime() <= now.getTime() &&
+        now.getTime() - trialEnd.getTime() < 24 * 60 * 60 * 1000;
+      if (user.trialExpiryBannerDue && !isPro && isTrialEndDay) {
         response.trial_expiry_banner_due = true;
       }
 
-      const fiveDaysAgo = new Date(Date.now() - 5 * 24 * 60 * 60 * 1000);
-      if (user.subscriptionStatus === 'trial' && user.createdAt < fiveDaysAgo) {
+      const fiveDaysAgo = new Date(now.getTime() - 5 * 24 * 60 * 60 * 1000);
+      if (user.subscriptionStatus === 'trial' && isPro && user.createdAt < fiveDaysAgo) {
         response.upsell_banner_due = true;
       }
 
-      if (!hasProAccess(user)) {
+      if (!isPro) {
         response.downgrade_banner_due = true;
       }
 

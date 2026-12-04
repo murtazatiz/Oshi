@@ -23,7 +23,7 @@ A look-and-feel choice that belongs to one device and stays there, such as light
 _Avoid_: setting (on its own), local data
 
 **Trial**:
-The 7 days of **Pro** every new account gets, starting when the account is created in either app.
+The 7 days of **Pro** every new account gets, starting when the account is created in either app. When they're over, the account is on the **Free plan** until it buys **Pro**.
 _Avoid_: free trial period, intro period
 
 **Pro**:

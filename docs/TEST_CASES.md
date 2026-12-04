@@ -3,7 +3,7 @@
 > The regression catalogue. **Before merging any feature, run the sections it touches; before any release, run every P0.**
 > When you add a feature, add its cases here in the same PR — a feature without cases is untested by definition.
 >
-> **Doc version:** 1.0 · **Created:** 2026-09-18 17:33 UTC · **Last updated:** 2026-12-04 (cancelled Pro keeps Pro until it ends; before that reminders keep their local time through daylight saving, FIX-20261204-01/02; before that Category name rules on the server and the phone, FIX-20261203-05; before that Account data syncs live, #26; before that reminder days in the person's time zone, the phone reports "opened Oshi", and the sign-up rate limit) · **App/Backend:** 1.0.0
+> **Doc version:** 1.0 · **Created:** 2026-09-18 17:33 UTC · **Last updated:** 2026-12-04 (the 7-day Trial ends, FIX-20261204-03; before that cancelled Pro keeps Pro until it ends; before that reminders keep their local time through daylight saving, FIX-20261204-01/02; before that Category name rules on the server and the phone, FIX-20261203-05; before that Account data syncs live, #26; before that reminder days in the person's time zone, the phone reports "opened Oshi", and the sign-up rate limit) · **App/Backend:** 1.0.0
 
 ## How to run
 
@@ -177,6 +177,8 @@ Status legend for cases themselves: *Active* unless marked **Retired** (IDs are 
 | TC-SUB-03 | P1 | e2e | Upgrade unlocks | Complete a (sandbox) purchase | Status → pro; saves beyond 20 succeed; new AI jobs route to the priority queue (observe faster completion) |
 | TC-SUB-04 | P1 | e2e | Downgrade preserves | Expire to free (or cancel and let the end date pass, TC-SUB-11) with >20 saves and >3 categories | Everything remains visible/usable; only **new** saves/categories beyond limits are blocked |
 | TC-SUB-11 | P0 | e2e | Cancelled Pro keeps Pro until it ends (PRD §3.7.4) | Account with 20 saves this month and 4 custom Categories. Send a RevenueCat sandbox CANCELLATION with `expiration_at_ms` in the future (or in Supabase: `subscription_status = 'cancelled'`, `subscription_expires_at = now() + interval '1 day'`). Save a 21st link on the phone and on the web; add a 5th Category; turn on Morning Digest; give a Category its own reminder time. Open phone Settings, Profile and Subscription, and web Settings. Then set `subscription_expires_at` to a minute ago **without** sending EXPIRATION, reload, and repeat. Finally send EXPIRATION | While the date is in the future: every action works (no paywall, 201/200), AI jobs go to the priority queue, the phone shows "Pro (cancelled)", the ✦ PRO badge, ∞ monthly limit and "Pro stays active until <date>, then you move to Free."; the web shows "Pro (cancelled)", "Pro until <date>", the Pro badge, unlocked Pro controls and tags, no Free meters and no free-plan banner; the Morning Digest and the Category's own reminder arrive. Once the date has passed (status still `cancelled`): the 21st save gets 403 `SAVE_LIMIT_REACHED` and the paywall; with >3 custom Categories saves get `CATEGORY_LIMIT_REACHED`; Morning Digest and Category times are refused (403) and no longer sent; both apps show the Free plan (web meters, free-plan banner via `downgrade_banner_due`). After EXPIRATION nothing changes on screen. All saves and Categories stay visible throughout |
+| TC-SUB-12 | P0 | e2e | The 7-day Trial ends (PRD §8.1) | New account (phone or web). Check its plan on day 1. Then in Supabase set `trial_started_at = now() - interval '6 days 23 hours'`, reload both apps, and try a Pro feature (tags, Morning Digest). Set `trial_started_at = now() - interval '7 days 1 minute'` and watch both apps without reloading for a minute; then reload. Save until the 21st link this month and add a 4th custom Category. Repeat with a store trial: RevenueCat sandbox TRIAL_STARTED, then set `subscription_expires_at` to a minute ago | Day 1: "Pro Trial", "7 days left", Pro features work. At 6 days 23 hours: still "Pro Trial", "1 day left". Past 7 days: within about a minute the row says `subscription_status = 'free'` with no `subscription_expires_at` and `trial_started_at` unchanged, and both apps switch to the Free plan by themselves (Settings, Profile, Subscription; web Settings with Free meters; Pro controls locked, no tags, free-plan banner). The 21st save gets 403 `SAVE_LIMIT_REACHED` and the paywall; the 4th Category gets `CATEGORY_LIMIT_REACHED`. Nothing saved is lost. The store trial ends the same way. PostHog has `trial_expired` with `source: server` (unless analytics are off). **Regression guard for FIX-20261204-03** (the Trial used to never end) |
+| TC-SUB-13 | P1 | app | The Trial's notifications | New account on a phone with notifications allowed. Check the `notification-scheduler` queue's delayed jobs. Then, for a quick check, set `trial_started_at` so the end is 25 hours away and sign up a second account the same way; or wait. Open the Library on the end day, and again two days later. Repeat on an account that buys Pro on day 3 | Signing up (email or the first Google/Apple sign-in) adds two delayed jobs: `trial_expiry_warning` 6 days in and `trial_expiry_day` at the end. 24 hours before the end: "Your Oshi Pro trial ends tomorrow" push. At the end: "Your Oshi Pro trial ends today" push, and the Library shows "Your Pro trial ends today — upgrade to keep everything" (Upgrade Now opens the paywall, trigger `trial_expiry`). Two days later that banner is gone and only the free-plan banner shows. After buying Pro on day 3 neither push arrives and no Trial banner shows (FIX-20261204-03) |
 
 ## 12 · Engagement & streaks
 
@@ -328,7 +330,7 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 | Import 8 | 3 | J7 |
 | Offline 9 | 4 | J3 |
 | Notifications 10 | 18 | J4 |
-| Subscription 11 | 11 | J9 |
+| Subscription 11 | 13 | J9 |
 | Engagement 12 | 4 | J11 |
 | Security 13 | 7 | — |
 | Deep links 14 | 1 | J4, J12 |
@@ -338,7 +340,7 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 | Web app 18 | 53 | — |
 | Sync 19 | 15 | — |
 
-**Total: 182 cases (P0: 69 · P1: 100 · P2: 13 — plus the P0 gate, so 70 P0 rows in all).**
+**Total: 184 cases (P0: 70 · P1: 101 · P2: 13 — plus the P0 gate, so 71 P0 rows in all).**
 
 > Paywall wiring landed 2026-11-23 (FIX-20261123-01); TC-SUB-01 is no longer known-blocked.
 >
@@ -350,6 +352,7 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 |-------------|------------|--------|
 | 1.0 | 2026-09-18 17:33 | Initial catalogue: 64 cases across 15 areas. |
 | 1.1 | 2026-09-18 18:30 | +4 regression cases for the wave-2 fixes (AUTH-07, LIB-09, SORT-05, CAT-05); AUTH-01/03, ACT-03, NOTIF-03 sharpened; paywall known-blocked note. |
+| 3.7 | 2026-12-04 | +SUB-12: the 7-day Trial ends on the server, phone and web, and the account moves to Free by itself. +SUB-13: the Trial's notifications are scheduled at sign-up and the end-day banner shows only that day (FIX-20261204-03). |
 | 3.6 | 2026-12-04 | +SUB-11: a cancelled Pro keeps Pro on the server, phone and web until `subscription_expires_at`, then gets the Free plan even before EXPIRATION arrives; SUB-04 reworded to match. |
 | 3.5 | 2026-12-04 | +NOTIF-14…18: reminders and Category reminders keep their local time across a clock change, India unchanged, a time saved before the zone is known and travel, the Morning Digest on clock-change days, reminders in the skipped or repeated hour (ADR-0032, FIX-20261204-01/02). |
 | 3.4 | 2026-12-03 | +CAT-10, CAT-11: the server refuses a duplicate Category name (409 `CATEGORY_NAME_TAKEN`) and renaming or deleting "Other". +CAT-12: the phone's name rules. WEB-28 extended: emoji-only edits never clash; a clash the web couldn't see shows the server's words (FIX-20261203-05). |

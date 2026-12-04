@@ -23,6 +23,8 @@ export interface AuthUser {
    * read the plan through utils/plan.ts hasProAccess, never the status alone.
    */
   subscriptionExpiresAt?: string;
+  /** users.trial_started_at (ISO): a 'trial' has Pro for 7 days from it (utils/plan.ts) */
+  trialStartedAt?: string;
   /** The server's last-known Streak (decayed); subscriptionStore holds the live value */
   streakCount: number;
   itemsSavedThisMonth: number;
@@ -203,6 +205,7 @@ async function fetchProfile(): Promise<ProfileResult> {
       avatar_url?: string;
       subscription_status: AuthUser['subscriptionStatus'];
       subscription_expires_at?: string;
+      trial_started_at?: string | null;
       streak_count: number;
       items_saved_this_month: number;
       timezone?: string;
@@ -225,6 +228,7 @@ async function fetchProfile(): Promise<ProfileResult> {
         // Always set (undefined when absent): Live Sync merges this over the
         // old profile, and a cleared expiry mustn't leave the old date behind.
         subscriptionExpiresAt: d.subscription_expires_at,
+        trialStartedAt: d.trial_started_at ?? undefined,
         streakCount: d.streak_count,
         itemsSavedThisMonth: d.items_saved_this_month,
         ...(d.timezone ? { timezone: d.timezone } : {}),
@@ -273,6 +277,7 @@ function mapUser(supabaseUser: User, profile?: Partial<AuthUser>): AuthUser {
       (supabaseUser.user_metadata?.avatar_url as string | undefined),
     subscriptionStatus: profile?.subscriptionStatus ?? 'trial',
     ...(profile?.subscriptionExpiresAt ? { subscriptionExpiresAt: profile.subscriptionExpiresAt } : {}),
+    ...(profile?.trialStartedAt ? { trialStartedAt: profile.trialStartedAt } : {}),
     streakCount: profile?.streakCount ?? 0,
     itemsSavedThisMonth: profile?.itemsSavedThisMonth ?? 0,
     ...(profile?.timezone ? { timezone: profile.timezone } : {}),
@@ -392,6 +397,8 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
           user: mapUser(data.session.user, {
             displayName: res.data.user.display_name,
             subscriptionStatus: 'trial',
+            // The server started the 7-day Trial just now; the profile load confirms it
+            trialStartedAt: new Date().toISOString(),
           }),
         });
         analytics.accountCreated('email');

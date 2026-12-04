@@ -547,7 +547,7 @@ shadow.card	0 2px 12px rgba(0,0,0,0.08)
 •	3 custom categories maximum, on top of the 11 default categories every account starts with. [Updated 2026-11-25 — ADR-0019]
 •	One global daily reminder time.
 •	Basic AI: category + summary only. No tags, no confidence score shown.
-•	7-day free Pro trial on account creation.
+•	7-day free Pro trial on account creation. When the 7 days are over, the account is on the free plan (limits above, §3.7.4 downgrade rules) until it buys Pro. [Updated 2026-12-04 — FIX-20261204-03]
 8.2 Oshi Pro
 •	Unlimited saves.
 •	Unlimited custom categories.

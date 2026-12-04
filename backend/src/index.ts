@@ -26,6 +26,7 @@ import {
   startMonthlySaveCountReset,
   startMorningDigestScheduler,
   startNightlyPurge,
+  startTrialEndScheduler,
   stopSchedulers,
 } from './cron/scheduler';
 import { shutdownAnalytics } from './services/analytics';
@@ -140,6 +141,7 @@ startDailyReminderScheduler();
 startMonthlySaveCountReset();
 startMorningDigestScheduler();
 startNightlyPurge();
+startTrialEndScheduler();
 
 const server = app.listen(PORT, () => {
   const env = process.env.APP_ENV ?? process.env.NODE_ENV ?? 'development';

@@ -156,7 +156,8 @@ queue) → **aiProcessor worker**: `fetchContentMetadata` → `classifyContent`
 the app (no polling). See `workers/aiProcessor.ts` and `services/aiService.ts`.
 
 Queues (`queue/index.ts`): `ai-processing` (free), `ai-processing-priority`
-(Pro), `notification-scheduler` (delayed trial-expiry pushes). Redis connection
+(Pro), `notification-scheduler` (delayed trial-expiry pushes, scheduled at
+signup and on RevenueCat's TRIAL_STARTED by `services/trial.ts`). Redis connection
 is derived from `REDIS_URL`.
 
 Cron (`cron/scheduler.ts`, all UTC):
@@ -180,6 +181,9 @@ Cron (`cron/scheduler.ts`, all UTC):
   (real local midnight to midnight, `localYesterday`).
 - Nightly purge: `0 3 * * *` permanently removes soft-deleted saves (>7 days)
   and users (>30 days).
+- Trial end: every minute, accounts whose Trial is over (`endedTrialWhere`)
+  move to `free` (`services/trial.ts endFinishedTrials`); Live Sync shows it
+  in both apps.
 
 ### Data model (`prisma/schema.prisma`)
 Tables: `users`, `categories`, `saves`, `user_engagement_signals`,
@@ -401,13 +405,17 @@ offline queue.
   never count (ADR-0019). A free user holding more than 3 (after a downgrade)
   can't add saves until back within it (PRD §3.7.4). Limits live in
   `backend/src/constants/limits.ts`. Accounts with Pro bypass all of these.
-- **Who has Pro** is one rule: `pro`, `trial`, or `cancelled` while
-  `subscription_expires_at` is in the future (PRD §3.7.4). Server checks go
+- **Who has Pro** is one rule: `pro`; `trial` until the Trial ends
+  (`subscription_expires_at` for a store trial, else `trial_started_at` + 7
+  days); or `cancelled` while `subscription_expires_at` is in the future
+  (PRD §3.7.4, §8.1). Server checks go
   through `hasProAccess` / `proAccessWhere` / `proAccessSql`
   (`backend/src/services/planAccess.ts`); the phone (`utils/plan.ts`) and the
   web (`lib/plan.ts`, behind `hasProFeatures`) copy it. Never compare
   `subscription_status` to `'pro'`/`'trial'` directly.
-- New signups get **11 default categories** + `trial_started_at = NOW()`.
+- New signups get **11 default categories** + `trial_started_at = NOW()` and
+  their Trial's two notifications (`services/trial.ts`). When the 7 days are
+  over, the trial-end cron sets `free` (#29).
 - Save status: `unread` → `done` (sets `done_at`) / `skipped` (sets `skipped_at`);
   reverting to `unread` clears both.
 - Category names: "Other" can't be renamed or deleted (the server finds it by

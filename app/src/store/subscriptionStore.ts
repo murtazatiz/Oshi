@@ -21,8 +21,7 @@ import {
   restorePurchases,
 } from '../services/purchases';
 import { apiClient } from '../services/apiClient';
-import { hasProAccess } from '../utils/plan';
-import type { AuthUser } from './authStore';
+import { effectivePlan, hasProAccess, type PlanFields } from '../utils/plan';
 
 // PRD §3.4.4 — milestone thresholds
 export const STREAK_MILESTONES = [3, 7, 14, 30, 60, 100] as const;
@@ -70,7 +69,7 @@ interface SubscriptionActions {
   clearMilestone: () => void;
 
   /** Set entitlement flags from GET /users/me response (utils/plan.ts rule) */
-  setServerFlags: (flags: Pick<AuthUser, 'subscriptionStatus' | 'subscriptionExpiresAt'>) => void;
+  setServerFlags: (flags: PlanFields) => void;
 }
 
 export const useSubscriptionStore = create<SubscriptionState & SubscriptionActions>(
@@ -152,8 +151,8 @@ export const useSubscriptionStore = create<SubscriptionState & SubscriptionActio
     clearMilestone: () => set({ activeMilestone: null }),
 
     setServerFlags: (flags) => {
-      // A cancelled Pro keeps Pro until it expires (PRD §3.7.4)
-      set({ isPro: hasProAccess(flags), isTrial: flags.subscriptionStatus === 'trial' });
+      // A Trial has Pro until it ends; a cancelled Pro until it expires (PRD §3.7.4)
+      set({ isPro: hasProAccess(flags), isTrial: effectivePlan(flags) === 'trial' });
     },
   }),
 );

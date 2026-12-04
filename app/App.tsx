@@ -15,8 +15,9 @@ import { Sora_700Bold } from '@expo-google-fonts/sora';
 
 import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
 import AppNavigator from './src/navigation/AppNavigator';
-import { useAuthStore } from './src/store/authStore';
+import { useAuthStore, type AuthUser } from './src/store/authStore';
 import { useSubscriptionStore } from './src/store/subscriptionStore';
+import type { PlanFields } from './src/utils/plan';
 import { initialisePurchases } from './src/services/purchases';
 import {
   initAnalytics,
@@ -64,6 +65,15 @@ const THEME_FONTS = {
 // ─────────────────────────────────────────────────────────────────────────────
 // AuthInitialiser — restores session on mount, syncs JWT to App Group
 // ─────────────────────────────────────────────────────────────────────────────
+
+/** The fields the plan rule reads (utils/plan.ts), and only those. */
+function planFields(user: AuthUser): PlanFields {
+  return {
+    subscriptionStatus: user.subscriptionStatus,
+    ...(user.subscriptionExpiresAt ? { subscriptionExpiresAt: user.subscriptionExpiresAt } : {}),
+    ...(user.trialStartedAt ? { trialStartedAt: user.trialStartedAt } : {}),
+  };
+}
 
 function AuthInitialiser(): null {
   const initialise = useAuthStore((s) => s.initialise);
@@ -138,27 +148,29 @@ function AuthInitialiser(): null {
       }
       // The plan as it is now: Live Sync may have changed it while RevenueCat loaded
       const latest = useAuthStore.getState().user;
-      setServerFlags({
-        subscriptionStatus: latest?.id === user.id ? latest.subscriptionStatus : user.subscriptionStatus,
-      });
+      setServerFlags(planFields(latest?.id === user.id ? latest : user));
     })();
   }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The plan can change while the app is open (Pro bought in the web app, a
   // Trial ending): Live Sync brings the new one (#26) and Pro features follow.
-  const knownPlan = useRef<{ userId: string; status: string } | null>(null);
+  const knownPlan = useRef<{ userId: string; status: string; plan: string } | null>(null);
   useEffect(() => {
     if (!user) {
       knownPlan.current = null;
       return;
     }
     const previous = knownPlan.current;
-    knownPlan.current = { userId: user.id, status: user.subscriptionStatus };
+    // The status and both dates: a Trial's end moving counts as a change too.
+    const plan = [user.subscriptionStatus, user.subscriptionExpiresAt, user.trialStartedAt].join('|');
+    knownPlan.current = { userId: user.id, status: user.subscriptionStatus, plan };
     // The first look is the sign-in effect's, after RevenueCat has loaded.
-    if (previous?.userId !== user.id || previous.status === user.subscriptionStatus) return;
-    setServerFlags({ subscriptionStatus: user.subscriptionStatus });
-    setSubscriptionStatusProperty(user.subscriptionStatus);
-  }, [user?.id, user?.subscriptionStatus]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (previous?.userId !== user.id || previous.plan === plan) return;
+    setServerFlags(planFields(user));
+    if (previous.status !== user.subscriptionStatus) {
+      setSubscriptionStatusProperty(user.subscriptionStatus);
+    }
+  }, [user?.id, user?.subscriptionStatus, user?.subscriptionExpiresAt, user?.trialStartedAt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The flame counter shows the server's Streak (ADR-0029). A profile load
   // never celebrates; only an 'opened' signal crossing a milestone does

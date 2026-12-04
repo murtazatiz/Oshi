@@ -3,9 +3,10 @@ import { z } from 'zod';
 import { requireAuth } from '../middleware/auth';
 import { Errors } from '../middleware/errorHandler';
 import { prisma } from '../lib/prisma';
-import { scheduleNotification } from '../queue';
 import { Sentry } from '../services/sentry';
 import { trackServerEvent } from '../services/analytics';
+import { TRIAL_DURATION_MS } from '../services/planAccess';
+import { scheduleTrialNotifications } from '../services/trial';
 
 const router = Router();
 
@@ -40,16 +41,6 @@ const RevenueCatEventSchema = z.object({
 });
 
 type RevenueCatEvent = z.infer<typeof RevenueCatEventSchema>['event'];
-
-// ─────────────────────────────────────────────────────────────────────────────
-// PRD constants
-// ─────────────────────────────────────────────────────────────────────────────
-
-/** Trial duration: 7 days (PRD §8.1, §8.2) */
-const TRIAL_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
-
-/** Send trial warning 24 hours before expiry (PRD §3.4.3) */
-const TRIAL_WARNING_OFFSET_MS = 24 * 60 * 60 * 1000;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Event handlers
@@ -107,35 +98,10 @@ async function handleTrialStarted(userId: string, event: RevenueCatEvent): Promi
     },
   });
 
-  // ── Schedule trial expiry notifications (PRD §3.4.3) ─────────────────────
-  //
-  // "24 hours before trial expires: send push notification"
-  // "On the day of expiry: show in-app banner"
-  //
-  // We schedule two BullMQ delayed jobs:
-  //   1. trial_expiry_warning — fires 24h before expiry
-  //   2. trial_expiry_day     — fires at expiry time
-  //
-  // The notification worker reads the user's push token at fire time (not
-  // stored in the job) so it always uses the current token even if it changes.
-
-  const expiresAtMs = expiresAt.getTime();
-  const expiresAtIso = expiresAt.toISOString();
-  const warningFireAtMs = expiresAtMs - TRIAL_WARNING_OFFSET_MS;
-
-  // Schedule 24h-before warning (skip if already within 24h)
-  if (warningFireAtMs > Date.now()) {
-    await scheduleNotification(
-      { userId, notificationType: 'trial_expiry_warning', expiresAt: expiresAtIso },
-      warningFireAtMs,
-    );
-  }
-
-  // Schedule expiry-day notification
-  await scheduleNotification(
-    { userId, notificationType: 'trial_expiry_day', expiresAt: expiresAtIso },
-    expiresAtMs,
-  );
+  // Trial expiry notifications (PRD §3.4.3): the push 24h before, and the
+  // end-day push + Library banner. The worker reads the push token when each
+  // fires, so a token that changed during the Trial is still reached.
+  await scheduleTrialNotifications(userId, expiresAt);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

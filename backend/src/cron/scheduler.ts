@@ -9,6 +9,8 @@ import {
 } from '../services/notificationService';
 import { Sentry } from '../services/sentry';
 import { purgeDeletedSaves, purgeDeletedUsers } from '../services/purgeService';
+import { dueLocalTimePairs } from '../services/reminderTime';
+import { dayBefore, dueLocalTimes, startOfLocalDay, startOfMinute, wallClock } from '../services/zonedTime';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Module-level task handles — used by stopSchedulers()
@@ -23,19 +25,52 @@ let nightlyPurgeTask: cron.ScheduledTask | null = null;
 // Helpers
 // ─────────────────────────────────────────────────────────────────────────────
 
+/** Reminder pairs due this minute: (zone, local "HH:MM"), as parallel arrays for unnest(). */
+export interface DueNow {
+  zones: string[];
+  times: string[];
+  utcHour: number;
+  utcMinute: number;
+}
+
 /**
- * Fetches users whose reminder_time matches the UTC hour:minute of `now`
- * AND for whom `now` is one of their reminder days.
+ * What is due at `now`, for both reminder queries. Reminders fire when the
+ * person's own clock (users.timezone) reads their local time (ADR-0032), so
+ * the local time due now is worked out once per zone in use. Times with no
+ * local time yet (written while the account's zone was the "UTC" default)
+ * fire at their stored UTC hour:minute, as before.
+ */
+export async function getDueNow(now: Date): Promise<DueNow> {
+  const zonesInUse = await prisma.$queryRawUnsafe<Array<{ timezone: string }>>(
+    `
+    SELECT DISTINCT timezone
+    FROM   users
+    WHERE  notification_permission = 'granted'
+      AND  notification_token IS NOT NULL
+      AND  deleted_at IS NULL
+    `,
+  );
+  const { zones, times } = dueLocalTimePairs(
+    zonesInUse.map((z) => z.timezone),
+    now,
+  );
+  return { zones, times, utcHour: now.getUTCHours(), utcMinute: now.getUTCMinutes() };
+}
+
+/**
+ * Users whose daily reminder is due at `now` (their local time, or their UTC
+ * time while they have no local time) AND for whom `now` is one of their
+ * reminder days.
  *
- * reminder_time is stored in UTC but reminder_days are the person's local
- * days, so the day is checked per person in users.timezone (isReminderDay),
- * not in SQL against the UTC day. The time match keeps the rows read small.
+ * reminder_days are the person's local days, so the day is checked per person
+ * in users.timezone (isReminderDay), not in SQL against the UTC day.
  *
  * Uses $queryRawUnsafe because Prisma's type-safe query builder does not
- * support SPLIT_PART on a TEXT column.
+ * support SPLIT_PART or unnest.
  */
-async function getUsersToRemind(
+export async function getUsersToRemind(
   now: Date,
+  due: DueNow,
 ): Promise<
   Array<{
     id: string;
@@ -44,13 +79,6 @@ async function getUsersToRemind(
     subscription_status: string;
   }>
 > {
-  const currentHour = now.getUTCHours();
-  const currentMinute = now.getUTCMinutes();
-  console.info(
-    '[reminder-cron] getUsersToRemind called',
-    JSON.stringify({ currentHour, currentMinute }),
-  );
-
   const atThisTime = await prisma.$queryRawUnsafe<
     Array<{
       id: string;
@@ -67,11 +95,18 @@ async function getUsersToRemind(
     WHERE  notification_permission = 'granted'
       AND  notification_token IS NOT NULL
       AND  deleted_at IS NULL
-      AND  SPLIT_PART(reminder_time, ':', 1)::int = $1
-      AND  SPLIT_PART(reminder_time, ':', 2)::int = $2
+      AND  (
+             (reminder_local_time IS NOT NULL
+              AND (timezone, reminder_local_time) IN (SELECT * FROM unnest($1::text[], $2::text[])))
+          OR (reminder_local_time IS NULL
+              AND SPLIT_PART(reminder_time::text, ':', 1)::int = $3
+              AND SPLIT_PART(reminder_time::text, ':', 2)::int = $4)
+           )
     `,
-    currentHour,
-    currentMinute,
+    due.zones,
+    due.times,
+    due.utcHour,
+    due.utcMinute,
   );
 
   const users = atThisTime
@@ -94,13 +129,15 @@ async function getUsersToRemind(
 
 /**
  * Pro per-category reminders (PRD §3.7.2) due at `now`: categories whose
- * reminder_override_time matches, for Pro/trial users with notifications on,
- * on one of their reminder days (their local day, as for the daily reminder).
- * Overrides left behind by a downgrade are ignored (the plan filter), not
- * deleted, so they return on re-upgrade.
+ * reminder_override_local_time is the owner's local time now (or whose UTC
+ * override time is now, while it has no local time), for Pro/trial users with
+ * notifications on, on one of their reminder days (their local day, as for the
+ * daily reminder). Overrides left behind by a downgrade are ignored (the plan
+ * filter), not deleted, so they return on re-upgrade.
  */
-async function getCategoryRemindersDue(
+export async function getCategoryRemindersDue(
   now: Date,
+  due: DueNow,
 ): Promise<
   Array<{
     category_id: string;
@@ -125,15 +162,22 @@ async function getCategoryRemindersDue(
     FROM   categories c
     JOIN   users u ON u.id = c.user_id
     WHERE  c.reminder_override_time IS NOT NULL
-      AND  SPLIT_PART(c.reminder_override_time::text, ':', 1)::int = $1
-      AND  SPLIT_PART(c.reminder_override_time::text, ':', 2)::int = $2
+      AND  (
+             (c.reminder_override_local_time IS NOT NULL
+              AND (u.timezone, c.reminder_override_local_time) IN (SELECT * FROM unnest($1::text[], $2::text[])))
+          OR (c.reminder_override_local_time IS NULL
+              AND SPLIT_PART(c.reminder_override_time::text, ':', 1)::int = $3
+              AND SPLIT_PART(c.reminder_override_time::text, ':', 2)::int = $4)
+           )
       AND  u.subscription_status IN ('pro', 'trial')
       AND  u.notification_permission = 'granted'
       AND  u.notification_token IS NOT NULL
       AND  u.deleted_at IS NULL
     `,
-    now.getUTCHours(),
-    now.getUTCMinutes(),
+    due.zones,
+    due.times,
+    due.utcHour,
+    due.utcMinute,
   );
 
   return atThisTime
@@ -216,11 +260,13 @@ async function processUserReminder(
 // PRD §3.4.2: "Do NOT send if user has zero unread saves OR opened Oshi within
 //              2 hours before the reminder time."
 //
-// The cron fires every UTC minute. For the current hour:minute we find all
-// users whose reminder_time matches and for whom today, in their own time
-// zone (users.timezone), is a reminder day; apply the skip conditions; and
-// dispatch push notifications for each eligible user. Reminder days are local
-// because both apps send them as chosen; only the time is converted to UTC.
+// The cron fires every UTC minute. We find all users whose own clock
+// (users.timezone) reads their reminder's local time (reminder_local_time,
+// ADR-0032) and for whom today, in that zone, is a reminder day; apply the
+// skip conditions; and dispatch push notifications for each eligible user.
+// The local time is kept rather than the UTC time the apps send, so a 19:00
+// reminder stays at 19:00 when the clocks change. A time with no local time
+// yet fires at its stored UTC time, as before.
 //
 // Concurrency guard (isRunning flag): if a batch takes longer than 60 seconds
 // (unlikely but possible under load) we skip the next tick rather than
@@ -240,7 +286,7 @@ export function startDailyReminderScheduler(): void {
       isRunning = true;
 
       try {
-        const now = new Date();
+        const now = startOfMinute(new Date());
         const currentHour = now.getUTCHours();
         const currentMinute = now.getUTCMinutes();
 
@@ -249,12 +295,13 @@ export function startDailyReminderScheduler(): void {
           `${String(currentHour).padStart(2, '0')}:${String(currentMinute).padStart(
             2,
             '0',
-          )} UTC (reminder days checked in each user's time zone)`,
+          )} UTC (times and days checked in each user's time zone)`,
         );
 
+        const due = await getDueNow(now);
         const [dailyDue, categoryDue] = await Promise.all([
-          getUsersToRemind(now),
-          getCategoryRemindersDue(now),
+          getUsersToRemind(now, due),
+          getCategoryRemindersDue(now, due),
         ]);
 
         // One job per push. Pro users' daily reminder skips categories that
@@ -378,33 +425,25 @@ export function startMonthlySaveCountReset(): void {
 // Runs every minute (timezones with :30/:45 offsets, e.g. India, never hit
 // 08:00 on an hourly UTC tick) and sends to Pro/trial users who turned the
 // digest on and whose local clock reads 08:00. "Yesterday" is the user's
-// local calendar day. It goes every day: reminder days don't apply. Users who
-// saved nothing yesterday get no push.
+// local calendar day, from its real local midnight to today's: on the day the
+// clocks change that is 23 or 25 hours, and midnight was 7 or 9 hours before
+// 08:00, not 8. It goes every day: reminder days don't apply. Users who saved
+// nothing yesterday get no push.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const DIGEST_LOCAL_HOUR = 8;
+const DIGEST_LOCAL_TIME = '08:00';
 
-/** Wall-clock hour/minute in an IANA timezone; falls back to UTC for invalid zones. */
-function localClock(timezone: string, at: Date): { hour: number; minute: number } {
-  let parts: Intl.DateTimeFormatPart[];
-  try {
-    parts = new Intl.DateTimeFormat('en-US', {
-      timeZone: timezone,
-      hour: 'numeric',
-      minute: 'numeric',
-      hourCycle: 'h23',
-    }).formatToParts(at);
-  } catch {
-    return { hour: at.getUTCHours(), minute: at.getUTCMinutes() };
-  }
-  const hour = Number(parts.find((p) => p.type === 'hour')?.value ?? 0);
-  const minute = Number(parts.find((p) => p.type === 'minute')?.value ?? 0);
-  return { hour, minute };
+/** Yesterday in `timeZone`, as of `now`: [its local midnight, today's local midnight). */
+export function localYesterday(timeZone: string, now: Date): { start: Date; end: Date } {
+  const today = wallClock(timeZone, now).date;
+  return { start: startOfLocalDay(timeZone, dayBefore(today)), end: startOfLocalDay(timeZone, today) };
 }
 
-async function processMorningDigest(user: { id: string; token: string }, localMidnight: Date): Promise<void> {
-  const yesterdayStart = new Date(localMidnight.getTime() - 24 * 60 * 60 * 1000);
-  const savedYesterday = { userId: user.id, deletedAt: null, savedAt: { gte: yesterdayStart, lt: localMidnight } };
+async function processMorningDigest(
+  user: { id: string; token: string },
+  yesterday: { start: Date; end: Date },
+): Promise<void> {
+  const savedYesterday = { userId: user.id, deletedAt: null, savedAt: { gte: yesterday.start, lt: yesterday.end } };
 
   const [count, top] = await Promise.all([
     prisma.save.count({ where: savedYesterday }),
@@ -433,8 +472,7 @@ export function startMorningDigestScheduler(): void {
       if (isRunning) return;
       isRunning = true;
       try {
-        const now = new Date();
-        now.setUTCSeconds(0, 0);
+        const now = startOfMinute(new Date());
 
         const candidates = await prisma.user.findMany({
           where: {
@@ -446,21 +484,25 @@ export function startMorningDigestScheduler(): void {
           select: { id: true, timezone: true, notificationToken: true },
         });
 
+        // Per zone, once: whether 08:00 is due there now, and yesterday's bounds
+        const yesterdayByZone = new Map<string, { start: Date; end: Date } | null>();
         const due = candidates.flatMap((u) => {
-          const { hour, minute } = localClock(u.timezone, now);
-          if (hour !== DIGEST_LOCAL_HOUR || minute !== 0 || u.notificationToken === null) return [];
-          return [{ id: u.id, token: u.notificationToken }];
+          if (u.notificationToken === null) return [];
+          if (!yesterdayByZone.has(u.timezone)) {
+            const isDue = dueLocalTimes(u.timezone, now).includes(DIGEST_LOCAL_TIME);
+            yesterdayByZone.set(u.timezone, isDue ? localYesterday(u.timezone, now) : null);
+          }
+          const yesterday = yesterdayByZone.get(u.timezone);
+          return yesterday ? [{ user: { id: u.id, token: u.notificationToken }, yesterday }] : [];
         });
         if (due.length === 0) return;
 
-        // At 08:00 local, local midnight is exactly 8 hours ago
-        const localMidnight = new Date(now.getTime() - DIGEST_LOCAL_HOUR * 60 * 60 * 1000);
         console.info(`[digest-cron] Sending morning digest to ${due.length} user(s)`);
 
         const BATCH_SIZE = 10;
         for (let i = 0; i < due.length; i += BATCH_SIZE) {
           const results = await Promise.allSettled(
-            due.slice(i, i + BATCH_SIZE).map((u) => processMorningDigest(u, localMidnight)),
+            due.slice(i, i + BATCH_SIZE).map((d) => processMorningDigest(d.user, d.yesterday)),
           );
           for (const r of results) {
             if (r.status === 'rejected') Sentry.captureException(r.reason);

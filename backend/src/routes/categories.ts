@@ -7,6 +7,7 @@ import { invalidateSmartSortCache } from '../services/smartSortService';
 import { slugifyCategoryName } from '../services/notificationService';
 import { FREE_CUSTOM_CATEGORY_LIMIT } from '../constants/limits';
 import { OTHER_CATEGORY_NAME } from '../constants/defaultCategories';
+import { apiReminderTime, parseUtcMinutes, reminderTimeToStore } from '../services/reminderTime';
 import type { Prisma } from '@prisma/client';
 
 const router = Router();
@@ -30,10 +31,15 @@ const PostCategorySchema = z.object({
 const PatchCategorySchema = z.object({
   name: CategoryNameSchema.optional(),
   emoji: z.string().min(1).max(10).optional(),
-  /** Pro per-category reminder (PRD §3.7.2), UTC "HH:MM:SS+00"; null clears it */
+  /**
+   * Pro per-category reminder (PRD §3.7.2), UTC "HH:MM:SS+00" as the apps
+   * convert it with today's offset; null clears it. Kept as the local time it
+   * stands for in the owner's users.timezone too (ADR-0032).
+   */
   reminder_override_time: z
     .string()
     .regex(/^\d{2}:\d{2}:\d{2}[+-]\d{2}(:\d{2})?$/, 'reminder_override_time must be like "19:00:00+00"')
+    .refine((t) => parseUtcMinutes(t) !== null, 'reminder_override_time must be a real time of day')
     .nullable()
     .optional(),
   sort_order: z.number().int().min(0).optional(),
@@ -74,6 +80,19 @@ async function findNameClash(
 // Shared formatting helper
 // ─────────────────────────────────────────────────────────────────────────────
 
+/** The columns formatCategory reads; every route selects exactly these. */
+const categorySelect = {
+  id: true,
+  name: true,
+  emoji: true,
+  sortOrder: true,
+  isSystemDefault: true,
+  reminderOverrideTime: true,
+  reminderOverrideLocalTime: true,
+  createdAt: true,
+} as const;
+
+/** `timeZone` is the owner's users.timezone, for the reminder override time. */
 function formatCategory(
   cat: {
     id: string;
@@ -82,9 +101,11 @@ function formatCategory(
     sortOrder: number;
     isSystemDefault: boolean;
     reminderOverrideTime: string | null;
+    reminderOverrideLocalTime: string | null;
     createdAt: Date;
   },
   counts: { unread: number; total: number },
+  timeZone: string,
 ): Record<string, unknown> {
   return {
     id: cat.id,
@@ -98,9 +119,15 @@ function formatCategory(
     unread_count: counts.unread,
     total_count: counts.total,
     created_at: cat.createdAt.toISOString(),
-    // Omit when null (API contract §1) — was previously emitted in both branches
+    // Omit when null (API contract §1). The UTC time today's offset gives the
+    // stored local time, so the apps show the time that was picked (ADR-0032).
     ...(cat.reminderOverrideTime !== null
-      ? { reminder_override_time: cat.reminderOverrideTime }
+      ? {
+          reminder_override_time: apiReminderTime(
+            { utc: cat.reminderOverrideTime, local: cat.reminderOverrideLocalTime },
+            timeZone,
+          ),
+        }
       : {}),
   };
 }
@@ -117,19 +144,11 @@ router.get(
     try {
       const userId = req.userId;
 
-      // Fetch categories and save counts in parallel
-      const [categories, totalCounts, unreadCounts] = await Promise.all([
+      // Fetch categories, save counts and the owner's time zone in parallel
+      const [categories, totalCounts, unreadCounts, owner] = await Promise.all([
         prisma.category.findMany({
           where: { userId },
-          select: {
-            id: true,
-            name: true,
-            emoji: true,
-            sortOrder: true,
-            isSystemDefault: true,
-            reminderOverrideTime: true,
-            createdAt: true,
-          },
+          select: categorySelect,
           orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
         }),
         // Total saves per category (not deleted)
@@ -144,7 +163,9 @@ router.get(
           where: { userId, deletedAt: null, status: 'unread' },
           _count: { id: true },
         }),
+        prisma.user.findUnique({ where: { id: userId }, select: { timezone: true } }),
       ]);
+      const timeZone = owner?.timezone ?? 'UTC';
 
       // Build lookup maps from categoryId → count
       const totalMap = new Map(totalCounts.map((r) => [r.categoryId, r._count.id]));
@@ -152,10 +173,14 @@ router.get(
 
       res.json({
         categories: categories.map((cat) =>
-          formatCategory(cat, {
-            total: totalMap.get(cat.id) ?? 0,
-            unread: unreadMap.get(cat.id) ?? 0,
-          }),
+          formatCategory(
+            cat,
+            {
+              total: totalMap.get(cat.id) ?? 0,
+              unread: unreadMap.get(cat.id) ?? 0,
+            },
+            timeZone,
+          ),
         ),
       });
     } catch (err) {
@@ -194,7 +219,7 @@ router.post(
       // ── Free tier category limit check ────────────────────────────────────
       const user = await prisma.user.findUnique({
         where: { id: userId },
-        select: { subscriptionStatus: true },
+        select: { subscriptionStatus: true, timezone: true },
       });
 
       const isPro =
@@ -229,18 +254,10 @@ router.post(
           sortOrder: nextSortOrder,
           isSystemDefault: false,
         },
-        select: {
-          id: true,
-          name: true,
-          emoji: true,
-          sortOrder: true,
-          isSystemDefault: true,
-          reminderOverrideTime: true,
-          createdAt: true,
-        },
+        select: categorySelect,
       });
 
-      res.status(201).json(formatCategory(category, { unread: 0, total: 0 }));
+      res.status(201).json(formatCategory(category, { unread: 0, total: 0 }, user?.timezone ?? 'UTC'));
     } catch (err) {
       next(err);
     }
@@ -292,13 +309,15 @@ router.patch(
         }
       }
 
+      const owner = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { subscriptionStatus: true, timezone: true },
+      });
+      const timeZone = owner?.timezone ?? 'UTC';
+
       // Setting a per-category reminder is Pro-only; clearing one is always allowed
       if (typeof reminder_override_time === 'string') {
-        const user = await prisma.user.findUnique({
-          where: { id: userId },
-          select: { subscriptionStatus: true },
-        });
-        const isPro = user?.subscriptionStatus === 'pro' || user?.subscriptionStatus === 'trial';
+        const isPro = owner?.subscriptionStatus === 'pro' || owner?.subscriptionStatus === 'trial';
         if (!isPro) {
           next(Errors.forbidden('Per-category reminder times are an Oshi Pro feature.'));
           return;
@@ -308,22 +327,23 @@ router.patch(
       const data: Prisma.CategoryUpdateInput = {};
       if (name !== undefined) data.name = name;
       if (emoji !== undefined) data.emoji = emoji;
-      if (reminder_override_time !== undefined)
-        data.reminderOverrideTime = reminder_override_time;
+      if (reminder_override_time === null) {
+        data.reminderOverrideTime = null;
+        data.reminderOverrideLocalTime = null;
+      } else if (reminder_override_time !== undefined) {
+        // Validated above, so it parses
+        const stored = reminderTimeToStore(reminder_override_time, timeZone);
+        if (stored) {
+          data.reminderOverrideTime = stored.utc;
+          data.reminderOverrideLocalTime = stored.local;
+        }
+      }
       if (sort_order !== undefined) data.sortOrder = sort_order;
 
       const updated = await prisma.category.update({
         where: { id: categoryId },
         data,
-        select: {
-          id: true,
-          name: true,
-          emoji: true,
-          sortOrder: true,
-          isSystemDefault: true,
-          reminderOverrideTime: true,
-          createdAt: true,
-        },
+        select: categorySelect,
       });
 
       // Category name/emoji changes affect smart sort display — invalidate cache
@@ -337,7 +357,7 @@ router.patch(
         }),
       ]);
 
-      res.json(formatCategory(updated, { unread, total }));
+      res.json(formatCategory(updated, { unread, total }, timeZone));
     } catch (err) {
       next(err);
     }

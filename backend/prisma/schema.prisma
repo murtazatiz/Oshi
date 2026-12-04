@@ -67,7 +67,15 @@ model User {
 
   /// Daily reminder time stored as UTC (PRD §3.4.1). Postgres TIMETZ column.
   /// Stored as a String in Prisma (e.g. "19:00:00+00") — TIMETZ enforced by DB CHECK.
+  /// The UTC time as of the last change; what fires is reminderLocalTime (ADR-0032).
   reminderTime String @default("19:00:00+00") @map("reminder_time")
+
+  /// The daily reminder's wall-clock time in `timezone` ("HH:MM"), so it keeps
+  /// its local time when the clocks change (ADR-0032, services/reminderTime.ts).
+  /// NULL = not tied to a zone yet (written while `timezone` was the "UTC"
+  /// default): reminder_time fires as it is. Added 2026-12-04: requires
+  /// prisma/manual-migrations/20261204_local_reminder_times.sql
+  reminderLocalTime String? @map("reminder_local_time")
 
   /// ["mon","tue","wed","thu","fri","sat","sun"] — JSONB (PRD §5.3)
   reminderDays Json @default("[\"mon\",\"tue\",\"wed\",\"thu\",\"fri\",\"sat\",\"sun\"]") @map("reminder_days")
@@ -138,7 +146,14 @@ model Category {
 
   /// Pro feature — nullable per-category reminder override time (PRD §3.7.2).
   /// Stored as a String (e.g. "08:00:00+00") — TIMETZ enforced by DB.
+  /// The UTC time as of the last change; what fires is reminderOverrideLocalTime.
   reminderOverrideTime String? @map("reminder_override_time")
+
+  /// The override's wall-clock time in the owner's users.timezone ("HH:MM"),
+  /// as users.reminder_local_time (ADR-0032). NULL while the override is unset
+  /// or not tied to a zone yet. Added 2026-12-04: requires
+  /// prisma/manual-migrations/20261204_local_reminder_times.sql
+  reminderOverrideLocalTime String? @map("reminder_override_local_time")
 
   sortOrder       Int     @default(0)   @map("sort_order")
 

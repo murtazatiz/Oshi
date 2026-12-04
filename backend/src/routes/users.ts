@@ -7,6 +7,7 @@ import { AppError, Errors } from '../middleware/errorHandler';
 import { purgeDate } from '../services/purgeService';
 import { accountFromAuthUser, provisionUser } from '../services/userProvisioning';
 import { displayedStreak, isValidTimeZone } from '../services/streakService';
+import { anchorOnTimeZoneChange, apiReminderTime } from '../services/reminderTime';
 import { prisma } from '../lib/prisma';
 
 const router = Router();
@@ -82,6 +83,7 @@ function formatUser(user: {
   notificationPermission: string;
   notificationToken: string | null;
   reminderTime: string;
+  reminderLocalTime: string | null;
   reminderDays: unknown;
   morningDigest: boolean;
   trialStartedAt: Date | null;
@@ -100,7 +102,9 @@ function formatUser(user: {
     // the server. A phone signing in to an account without one shows the
     // share-sheet and notification steps (#12).
     has_push_token: user.notificationToken !== null,
-    reminder_time: user.reminderTime,
+    // UTC with today's offset for the local time that fires (ADR-0032), so
+    // the apps' own today's-offset conversion shows the time that was picked
+    reminder_time: apiReminderTime({ utc: user.reminderTime, local: user.reminderLocalTime }, user.timezone),
     reminder_days: user.reminderDays,
     morning_digest: user.morningDigest,
     // The web app's Privacy switch reads it (#18, ADR-0024).
@@ -132,6 +136,7 @@ const userSelect = {
   notificationPermission: true,
   notificationToken: true,
   reminderTime: true,
+  reminderLocalTime: true,
   reminderDays: true,
   morningDigest: true,
   trialStartedAt: true,
@@ -308,11 +313,27 @@ router.patch(
         data.notificationReaskShown = notification_reask_shown;
       if (analytics_opt_out !== undefined) data.analyticsOptOut = analytics_opt_out;
 
-      const updated = await prisma.user.update({
-        where: { id: req.userId },
-        data,
-        select: userSelect,
-      });
+      // A new zone can tie reminder times written while the zone was still
+      // the "UTC" default to the local time they are there (ADR-0032).
+      const before =
+        timezone === undefined
+          ? null
+          : await prisma.user.findUnique({
+              where: { id: req.userId },
+              select: { timezone: true, reminderTime: true, reminderLocalTime: true },
+            });
+
+      const updated =
+        before !== null && timezone !== undefined && before.timezone !== timezone
+          ? await prisma.$transaction(async (tx) => {
+              await anchorOnTimeZoneChange(tx, req.userId, before, timezone);
+              return tx.user.update({ where: { id: req.userId }, data, select: userSelect });
+            })
+          : await prisma.user.update({
+              where: { id: req.userId },
+              data,
+              select: userSelect,
+            });
 
       res.json(formatUser(updated));
     } catch (err) {

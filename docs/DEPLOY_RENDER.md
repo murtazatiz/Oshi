@@ -52,13 +52,15 @@ After this, every merge to `main` that touches the backend redeploys automatical
 
 Schema and Supabase setting changes ship as SQL files in `backend/prisma/manual-migrations/`
 ([ADR-0020](adr/0020-manual-sql-migrations-until-baseline.md)). Each one is safe to run twice. Run each new
-file **in date order** in Supabase → SQL Editor, *before* the deploy or app build that needs it:
+file **in date order** in Supabase → SQL Editor, *before* the deploy or app build that needs it (one backfill says to run it *after* the deploy instead):
 
 | File | What it does | Run before |
 |---|---|---|
 | `20261123_add_morning_digest.sql` | Morning Digest column and notification type | the backend deploy (every `users` query fails without it) |
 | `20261124_add_analytics_opt_out.sql` | Server analytics opt-out column | the backend deploy (same reason) |
 | `20261202_realtime_sync.sql` | Lets Supabase send live changes for Categories and the account, so the phone and web stay in sync | installing a phone build with live Category sync. Nothing breaks if it's late; Category changes just aren't live |
+| `20261204_local_reminder_times.sql` | Columns for reminder times kept as local times, so reminders don't move when the clocks change (ADR-0032) | the backend deploy (every `users` and `categories` query fails without it) |
+| `20261204_local_reminder_times_backfill.sql` | Ties existing reminder times to the local time they give today | **after** that backend deploy (not before), and before the next clock change (late March in Europe and North America). Until it runs, existing reminders behave as before |
 
 ## Later
 

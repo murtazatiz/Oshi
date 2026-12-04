@@ -1,8 +1,10 @@
 /**
  * Reminder times, exactly as the phone handles them (app/src/utils/reminderTime.ts):
- * stored in UTC as "HH:MM:00+00", edited in this browser's local time.
+ * sent in UTC as "HH:MM:00+00", edited in this browser's local time.
  * Conversions use today's date, so today's daylight-saving offset applies.
- * Days are sent as chosen, as on the phone.
+ * The server keeps the local time it stands for in the account's time zone and
+ * returns reminder_time converted with today's offset, so a 7 PM reminder stays
+ * at 7 PM when the clocks change (ADR-0032). Days are sent as chosen, as on the phone.
  */
 import type { ReminderDay } from './types';
 

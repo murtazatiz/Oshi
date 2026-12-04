@@ -41,6 +41,9 @@ export async function provisionUser(account: NewAccount): Promise<boolean> {
           // TIMETZ column — must be supplied as a plain string in HH:MM:SS+00 format.
           // Prisma maps this to a String field; omitting it causes Postgres to reject
           // the implicit default cast and throw "time out of range".
+          // reminderLocalTime stays NULL: the zone isn't known yet (timezone is the
+          // "UTC" default), so this fires at 19:00 UTC until the device reports its
+          // zone or the app stores the person's own time (ADR-0032).
           reminderTime: '19:00:00',
         },
       });

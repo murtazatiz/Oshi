@@ -3,7 +3,7 @@
 > The regression catalogue. **Before merging any feature, run the sections it touches; before any release, run every P0.**
 > When you add a feature, add its cases here in the same PR — a feature without cases is untested by definition.
 >
-> **Doc version:** 1.0 · **Created:** 2026-09-18 17:33 UTC · **Last updated:** 2026-12-03 (cancelled Pro keeps Pro until it ends; before that Category name rules, FIX-20261203-05, Account data syncs live, #26, reminder days in the person's time zone, the phone reports "opened Oshi", and the sign-up rate limit) · **App/Backend:** 1.0.0
+> **Doc version:** 1.0 · **Created:** 2026-09-18 17:33 UTC · **Last updated:** 2026-12-04 (cancelled Pro keeps Pro until it ends; before that reminders keep their local time through daylight saving, FIX-20261204-01/02; before that Category name rules on the server and the phone, FIX-20261203-05; before that Account data syncs live, #26; before that reminder days in the person's time zone, the phone reports "opened Oshi", and the sign-up rate limit) · **App/Backend:** 1.0.0
 
 ## How to run
 
@@ -156,6 +156,11 @@ Status legend for cases themselves: *Active* unless marked **Retired** (IDs are 
 | TC-NOTIF-11 | P0 | e2e | Opening the phone app skips a reminder due soon | Set the daily reminder 30 minutes ahead, with Saves unread, and keep the web app closed. Open the phone app; send it to the background and reopen it within 5 minutes; wait past the reminder time. Next day, leave Oshi unused for 3 hours before it. Then open the app in airplane mode and switch the connection back on | Opening sends `PATCH /users/me` with `last_opened_at` (now) and the device's `timezone`; reopening within 5 minutes sends nothing more. No push arrives that day. With Oshi unused for 2+ hours, the push arrives. Offline: no error shows, and the report goes once the connection is back. **Regression guard for FIX-20261203-04** (the phone never sent it) |
 | TC-NOTIF-12 | P0 | e2e | Reminder days are the person's local days | Phone set to India (Asia/Kolkata). Daily reminder 01:00, Monday only, Saves unread, Oshi unused (`GET /users/me`: `reminder_time` `19:30:00+00`, `reminder_days` `["mon"]`, `timezone` `Asia/Kolkata`). Watch Sunday 19:30 UTC (Mon 01:00 local) and Monday 19:30 UTC (Tue 01:00 local). Then choose Sunday only. Repeat on a phone set to Los Angeles: 21:00, Monday only (`05:00:00+00`). As Pro, give a Category its own time 01:15 with the India settings | India: the push arrives at 01:00 on Monday local time only, not on Tuesday; with Sunday only, nothing arrives at Monday 01:00. Los Angeles: it arrives at 21:00 on Monday local time (05:00 UTC Tuesday). The Category's push follows the same days (01:15 Monday local only). An account still on `timezone` `UTC` behaves as before. **Regression guard for FIX-20261203-03** (the server checked the UTC day) |
 | TC-NOTIF-13 | P1 | api | The in-app reminder check uses the local day | Account with `timezone` `Asia/Kolkata` and ≥1 unread Save, between 18:35 and 23:55 UTC (when India is already on the next day). `PATCH /notifications/settings` with `reminder_time` = 2 minutes ago in UTC and `reminder_days` = [today's day in India]; `GET /notifications/pending`. Repeat with `reminder_days` = [today's day in UTC] | First: `showInAppToast: true` with the top Category. Second: `showInAppToast: false`, because the reminder ran on a different day in India |
+| TC-NOTIF-14 | P0 | e2e | A reminder keeps its local time through a clock change | Phone set to New York. Before a clock change (e.g. the week before 14 March 2027), set the daily reminder to 7:00 PM, Monday only, and as Pro give a Category its own time of 8:00 AM. Check `GET /users/me`, `GET /categories` and, in Supabase, `users.reminder_local_time` / `categories.reminder_override_local_time`. Keep Saves unread and Oshi unused. Look again on the first Monday after the change | Before: `reminder_time` `00:00:00+00`, Category `13:00:00+00`, stored local times `19:00` and `08:00`. After: the push arrives at **7:00 PM Monday local** (23:00 UTC), the Category's at 8:00 AM local, nothing at 8:00 PM. `GET /users/me` now says `23:00:00+00`, the Category `12:00:00+00`, and Settings in both apps still show 7:00 PM and 8:00 AM. **Regression guard for FIX-20261204-01** (it used to arrive at 8:00 PM) |
+| TC-NOTIF-15 | P0 | e2e | India is unchanged | Phone set to India (Asia/Kolkata). Daily reminder 7:00 PM, every day. Check `GET /users/me` and `users.reminder_local_time`; wait for the push; repeat in the week after a European or US clock change | `reminder_time` `13:30:00+00` both times, `reminder_local_time` `19:00`; the push arrives at 7:00 PM IST every day, before and after other zones' clock changes |
+| TC-NOTIF-16 | P1 | api | A time saved before the zone is known; travel | New account still on `timezone` `UTC` (`GET /users/me`). `PATCH /notifications/settings {"reminder_time":"00:00:00+00"}`, then `PATCH /users/me {"timezone":"America/New_York"}`. Then `PATCH /users/me {"timezone":"Europe/London"}` | After the first PATCH `users.reminder_local_time` is NULL (fires at 00:00 UTC, as before). After the New York report it is `19:00` (December; the same moment) and `reminder_time` is still `00:00:00+00`; any Category override with no local time is tied the same way. After London, `reminder_time` is `19:00:00+00` (December): the reminder stays at 19:00 local. A zone report that doesn't change the zone changes nothing |
+| TC-NOTIF-17 | P1 | e2e | Morning Digest's "yesterday" on a clock-change day | Pro, digest on, phone in New York. Save one item at 00:30 and one at 23:30 local on Saturday 13 March 2027 (or the Saturday before any spring-forward Sunday); nothing on Friday or Sunday. Wait for 08:00 on Sunday. Repeat across a fall-back Sunday (save at 00:30 and 23:30 local on the Sunday, look on Monday) | Sunday 08:00 EDT: "Yesterday you saved 2 items". Monday after fall back: 2 items. (Before FIX-20261204-02 each said 1: the window was an hour off.) |
+| TC-NOTIF-18 | P2 | e2e | A reminder in the hour the clocks skip or repeat fires once | New York, Sunday only. Before 14 March 2027 set 2:30 AM; before 7 November 2027 set 1:30 AM. Saves unread, Oshi unused | Spring forward: one push at 3:00 AM EDT (02:30 doesn't exist that night). Fall back: one push, at the first 1:30 AM (EDT), none at the second |
 
 ## 11 · Subscription & paywall
 
@@ -322,7 +327,7 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 | Categories 7 | 12 | J8 |
 | Import 8 | 3 | J7 |
 | Offline 9 | 4 | J3 |
-| Notifications 10 | 13 | J4 |
+| Notifications 10 | 18 | J4 |
 | Subscription 11 | 11 | J9 |
 | Engagement 12 | 4 | J11 |
 | Security 13 | 7 | — |
@@ -333,7 +338,7 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 | Web app 18 | 53 | — |
 | Sync 19 | 15 | — |
 
-**Total: 177 cases (P0: 67 · P1: 98 · P2: 12 — plus the P0 gate, so 68 P0 rows in all).**
+**Total: 182 cases (P0: 69 · P1: 100 · P2: 13 — plus the P0 gate, so 70 P0 rows in all).**
 
 > Paywall wiring landed 2026-11-23 (FIX-20261123-01); TC-SUB-01 is no longer known-blocked.
 >
@@ -345,7 +350,8 @@ Two devices signed in to **the same account**: **A** makes the change, **B** wat
 |-------------|------------|--------|
 | 1.0 | 2026-09-18 17:33 | Initial catalogue: 64 cases across 15 areas. |
 | 1.1 | 2026-09-18 18:30 | +4 regression cases for the wave-2 fixes (AUTH-07, LIB-09, SORT-05, CAT-05); AUTH-01/03, ACT-03, NOTIF-03 sharpened; paywall known-blocked note. |
-| 3.5 | 2026-12-03 | +SUB-11: a cancelled Pro keeps Pro on the server, phone and web until `subscription_expires_at`, then gets the Free plan even before EXPIRATION arrives; SUB-04 reworded to match. |
+| 3.6 | 2026-12-04 | +SUB-11: a cancelled Pro keeps Pro on the server, phone and web until `subscription_expires_at`, then gets the Free plan even before EXPIRATION arrives; SUB-04 reworded to match. |
+| 3.5 | 2026-12-04 | +NOTIF-14…18: reminders and Category reminders keep their local time across a clock change, India unchanged, a time saved before the zone is known and travel, the Morning Digest on clock-change days, reminders in the skipped or repeated hour (ADR-0032, FIX-20261204-01/02). |
 | 3.4 | 2026-12-03 | +CAT-10, CAT-11: the server refuses a duplicate Category name (409 `CATEGORY_NAME_TAKEN`) and renaming or deleting "Other". +CAT-12: the phone's name rules. WEB-28 extended: emoji-only edits never clash; a clash the web couldn't see shows the server's words (FIX-20261203-05). |
 | 3.3 | 2026-12-03 | SYNC-10…15: Account data syncs live between the apps: plan, Streak, name and photo, reminders and the Morning Digest, analytics opt-out, and Device preferences staying put (#26). |
 | 3.2 | 2026-12-03 | NOTIF-11…13: the phone reporting "opened Oshi" on foreground (FIX-20261203-04), reminder days judged in the person's time zone for daily and Category reminders and the in-app check (FIX-20261203-03); NOTIF-02 covers both apps. |

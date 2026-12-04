@@ -1,7 +1,10 @@
 /**
- * Reminder times are stored in UTC as TIMETZ strings ("19:00:00+00") and
+ * Reminder times are sent in UTC as TIMETZ strings ("19:00:00+00") and
  * edited in the device's local time. Conversions use today's date, so the
- * current DST offset applies.
+ * current DST offset applies. That is exactly right in both directions: the
+ * server keeps the local time a UTC time stands for in the account's time zone
+ * and returns reminder_time converted with today's offset, so a 7 PM reminder
+ * stays at 7 PM when the clocks change (ADR-0032).
  */
 
 /** Local wall-clock hour/minute → UTC "HH:MM:00+00". */

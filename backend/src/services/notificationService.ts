@@ -31,10 +31,11 @@ export function localDayName(timeZone: string, at: Date): string {
 
 /**
  * Whether `at` falls on one of the person's reminder days, judged in their own
- * time zone (users.timezone). Both apps store reminder_time in UTC but send the
- * days as the person chose them, in local time, so the UTC day is wrong
- * whenever local midnight falls between the two: in India a Monday 01:00
- * reminder runs at 19:30 UTC on Sunday, and must count as Monday.
+ * time zone (users.timezone). Both apps send the days as the person chose them,
+ * in local time, and reminders fire at a local time in that zone (ADR-0032),
+ * so the UTC day is wrong whenever local midnight falls between the two: in
+ * India a Monday 01:00 reminder runs at 19:30 UTC on Sunday, and must count as
+ * Monday.
  */
 export function isReminderDay(reminderDays: unknown, timeZone: string, at: Date): boolean {
   if (!Array.isArray(reminderDays)) return false;

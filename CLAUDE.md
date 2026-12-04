@@ -160,17 +160,24 @@ Queues (`queue/index.ts`): `ai-processing` (free), `ai-processing-priority`
 is derived from `REDIS_URL`.
 
 Cron (`cron/scheduler.ts`, all UTC):
-- Daily reminders: runs **every minute**, finds users whose `reminder_time`
-  hour:minute matches now and whose `reminder_days` includes today **in their
-  own `users.timezone`** (days are stored local, only the time is UTC —
-  `isReminderDay`); skips users with zero unread saves or who opened Oshi
-  (phone or web, `last_opened_at`) within the last 2h.
+- Daily reminders: runs **every minute**, finds users whose own clock
+  (`users.timezone`) reads their `reminder_local_time` and whose
+  `reminder_days` includes today there (`isReminderDay`); skips users with
+  zero unread saves or who opened Oshi (phone or web, `last_opened_at`) within
+  the last 2h. Reminder times are **local times** (ADR-0032,
+  `services/reminderTime.ts`, `services/zonedTime.ts`): the apps send UTC with
+  today's offset, the server stores the local time it stands for next to it
+  and re-derives `reminder_time` for every response, so a reminder keeps its
+  local time when the clocks change. NULL local time (account still on the
+  `UTC` default zone) = fire at the stored UTC time; the first real zone from
+  `PATCH /users/me` ties it.
 - Monthly reset: `0 0 1 * *` resets `items_saved_this_month` to 0.
 - Per-category reminders (Pro): the same every-minute tick sends a category's
-  own reminder at its `reminder_override_time`; Pro users' daily reminder
-  then skips categories that have one.
+  own reminder at its `reminder_override_local_time` (same rules); Pro users'
+  daily reminder then skips categories that have one.
 - Morning Digest: every minute, users with Pro (`proAccessWhere`) with `morning_digest` on whose
-  local time (`users.timezone`) is 08:00 get a summary of yesterday's saves.
+  local time (`users.timezone`) is 08:00 get a summary of yesterday's saves
+  (real local midnight to midnight, `localYesterday`).
 - Nightly purge: `0 3 * * *` permanently removes soft-deleted saves (>7 days)
   and users (>30 days).
 
@@ -213,7 +220,8 @@ src/
   lib/          supabase.ts (re-export for back-compat)
   theme/        index.ts (design tokens), ThemeContext.tsx (light/dark)
   utils/        thumbnailCache.ts, reminderTime.ts (local↔UTC reminder times —
-                always use it; never stamp a local time "+00"), categoryRules.ts
+                always use it; never stamp a local time "+00"; the server keeps
+                the local time, ADR-0032), categoryRules.ts
                 (Category name rules, the web's copy is lib/categoryRules.ts)
 share-extension/  ShareExtension.tsx (iOS App Group pending-share handler)
 plugins/          withShareExtension.js, withAndroidShareTarget.js (Expo config plugins)
